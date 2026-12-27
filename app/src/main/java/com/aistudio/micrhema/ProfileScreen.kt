@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
@@ -78,6 +79,7 @@ fun ProfileScreen(
     var isEditingAddress by remember { mutableStateOf(false) }
     var isEditingBirthDate by remember { mutableStateOf(false) }
     var isEditingEmail by remember { mutableStateOf(false) }
+    var showPersonalData by rememberSaveable(loggedInMember.id) { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showAvatarPicker by remember { mutableStateOf(false) }
     var showAvatarPreview by remember { mutableStateOf(false) }
@@ -164,19 +166,19 @@ fun ProfileScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                "Seus dados de acesso e informações pessoais",
+                loggedInMember.name.ifBlank { "Minha conta" },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.fillMaxWidth()
             )
             Text(
-                "As alterações deste perfil são sincronizadas com sua conta para recuperação em outro aparelho.",
+                "Seu perfil, conquistas e preferências pessoais.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth().padding(top = 3.dp)
             )
-            Spacer(modifier = Modifier.height(10.dp))
-
+            Spacer(modifier = Modifier.height(12.dp))
+            ProfileGroupHeading("Personalizar", "Avatar bíblico e emblema equipado.")
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -215,8 +217,8 @@ fun ProfileScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
+            Spacer(modifier = Modifier.height(16.dp))
+            ProfileGroupHeading("Minha jornada", "Acompanhe seu progresso, emblemas e recompensas.")
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -339,6 +341,26 @@ fun ProfileScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            val editingPersonalData = isEditingName || isEditingPhone || isEditingAddress || isEditingBirthDate || isEditingEmail
+            Card(
+                onClick = { if (!editingPersonalData) showPersonalData = !showPersonalData },
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Meus dados", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(if (editingPersonalData) "Salve a edição antes de recolher." else "Nome, telefone, endereço, nascimento e e-mail.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(if (showPersonalData || editingPersonalData) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = if (showPersonalData) "Recolher meus dados" else "Expandir meus dados")
+                }
+            }
+            if (showPersonalData || editingPersonalData) {
+                Text("As alterações do perfil são sincronizadas com sua conta.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
             ProfileField(
                 label = "Nome completo",
                 value = name,
@@ -414,7 +436,10 @@ fun ProfileScreen(
                 }
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+            ProfileGroupHeading("Sessão", "Gerencie seu acesso neste aparelho.")
             OutlinedButton(
                 onClick = { showLogoutDialog = true },
                 modifier = Modifier.fillMaxWidth(),
@@ -830,6 +855,14 @@ fun ProfileScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun ProfileGroupHeading(title: String, subtitle: String) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -60,22 +62,44 @@ fun AdminDashboard(
     var churchExpanded by remember { mutableStateOf(adminUiPrefs.getBoolean("category_church", false)) }
     var membersExpanded by remember { mutableStateOf(adminUiPrefs.getBoolean("category_members", false)) }
     var systemExpanded by remember { mutableStateOf(adminUiPrefs.getBoolean("category_system", false)) }
-    var showXpShop by remember { mutableStateOf(false) }
+    var xpShopTab by remember { mutableStateOf<Int?>(null) }
+    var showAllShortcuts by remember { mutableStateOf(false) }
+    var showCustomize by remember { mutableStateOf(false) }
+    var pinned by remember {
+        mutableStateOf(AdminDashboardPresentation.normalize(
+            adminUiPrefs.getString("dashboard_shortcuts_v1", null)?.split(",").orEmpty()))
+    }
 
-    if (showXpShop) {
-        BackHandler { showXpShop = false }
+    val shortcuts = listOf(
+        AdminDashboardShortcut("prayers", "Pedidos de oração", Icons.Default.VolunteerActivism) { onNavigate(AdminSection.PRAYERS) },
+        AdminDashboardShortcut("members", "Aprovar membros", Icons.Default.PersonAdd) { onNavigate(AdminSection.MEMBERS) },
+        AdminDashboardShortcut("devotional", "Novo devocional", Icons.Default.Book, onNewDevotional),
+        AdminDashboardShortcut("banners", "Novo destaque", Icons.Default.ViewCarousel) { onNavigate(AdminSection.BANNERS) },
+        AdminDashboardShortcut("news", "Nova notícia", Icons.Default.Article) { onNavigate(AdminSection.NEWS) },
+        AdminDashboardShortcut("media", "Adicionar mídia", Icons.Default.CloudUpload) { onNavigate(AdminSection.MEDIA) },
+        AdminDashboardShortcut("services", "Atualizar culto", Icons.Default.Event) { onNavigate(AdminSection.SERVICES) },
+        AdminDashboardShortcut("ibr", "Cursos e certificados IBR", Icons.Default.School) { onNavigate(AdminSection.IBR) },
+        AdminDashboardShortcut("xp", "Loja XP", Icons.Default.CardGiftcard) { xpShopTab = 0 },
+        AdminDashboardShortcut("redemptions", "Resgates XP", Icons.Default.ReceiptLong) { xpShopTab = 1 },
+        AdminDashboardShortcut("profiles", "Perfis dos membros", Icons.Default.AccountBox) { onNavigate(AdminSection.PROFILES) },
+        AdminDashboardShortcut("settings", "Configurações globais", Icons.Default.Settings) { onNavigate(AdminSection.SETTINGS) }
+    ).associateBy { it.id }
+
+    val initialXpTab = xpShopTab
+    if (initialXpTab != null) {
+        BackHandler { xpShopTab = null }
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = paddingValues.calculateTopPadding())
         ) {
-            TextButton(onClick = { showXpShop = false }, modifier = Modifier.padding(horizontal = 8.dp)) {
+            TextButton(onClick = { xpShopTab = null }, modifier = Modifier.padding(horizontal = 8.dp)) {
                 Icon(Icons.Default.ArrowBack, contentDescription = null)
                 Spacer(Modifier.width(4.dp))
                 Text("Voltar ao Painel Administrativo")
             }
             Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                AdminXpShopScreen()
+                AdminXpShopScreen(initialTab = initialXpTab)
             }
         }
         return
@@ -104,6 +128,36 @@ fun AdminDashboard(
             }
         }
 
+        if (pendingCount > 0) {
+            item {
+                AdminAttentionCard(
+                    message = if (pendingCount == 1) "1 solicitação aguarda aprovação" else "$pendingCount solicitações aguardam aprovação",
+                    actionText = "Revisar membros agora",
+                    icon = Icons.Default.PriorityHigh,
+                    onClick = { onNavigate(AdminSection.MEMBERS) }
+                )
+            }
+        }
+        if (pendingCount == 0 && pendingPrayerCount == 0) {
+            item { AdminStatusCard("Sem pendências de membros e oração", "Os demais módulos estão disponíveis abaixo.") }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Ações rápidas", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Seus quatro atalhos neste aparelho.", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(onClick = { showCustomize = true }) { Text("Personalizar") }
+            }
+            AdminShortcutGrid(pinned.mapNotNull(shortcuts::get))
+            TextButton(onClick = { showAllShortcuts = !showAllShortcuts }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (showAllShortcuts) "Recolher outras ações" else "Mais ações")
+                Icon(if (showAllShortcuts) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
+            }
+            if (showAllShortcuts) AdminShortcutGrid(AdminDashboardPresentation.remaining(pinned).mapNotNull(shortcuts::get))
+        }
+
         item {
             AdminSectionHeading(
                 title = "Resumo do ministério",
@@ -127,6 +181,7 @@ fun AdminDashboard(
                         value = approvedCount.toString(),
                         icon = Icons.Default.CheckCircle,
                         accent = MaterialTheme.colorScheme.primary,
+                        onClick = { onNavigate(AdminSection.MEMBERS) },
                         modifier = modifier
                     ) }
                 )
@@ -136,6 +191,7 @@ fun AdminDashboard(
                         value = ibrCount.toString(),
                         icon = Icons.Default.School,
                         accent = MaterialTheme.colorScheme.tertiary,
+                        onClick = { onNavigate(AdminSection.IBR) },
                         modifier = modifier
                     ) },
                     second = { modifier -> AdminOverviewCard(
@@ -146,50 +202,6 @@ fun AdminDashboard(
                         onClick = { onNavigate(AdminSection.MEDIA) },
                         modifier = modifier
                     ) }
-                )
-            }
-        }
-
-        item {
-            if (pendingCount > 0) {
-                AdminAttentionCard(
-                    message = if (pendingCount == 1) "1 solicitação aguarda aprovação" else "$pendingCount solicitações aguardam aprovação",
-                    actionText = "Revisar membros agora",
-                    icon = Icons.Default.PriorityHigh,
-                    onClick = { onNavigate(AdminSection.MEMBERS) }
-                )
-            } else {
-                AdminStatusCard(
-                    message = "Tudo certo por aqui",
-                    description = "Nenhuma solicitação pendente no momento."
-                )
-            }
-        }
-
-        item {
-            AdminSectionHeading(
-                title = "Ações rápidas",
-                subtitle = "Acesse as tarefas mais usadas sem procurar no menu."
-            )
-        }
-
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AdminAdaptivePair(
-                    first = { modifier -> AdminQuickActionCard("Novo devocional", Icons.Default.Book, onNewDevotional, modifier) },
-                    second = { modifier -> AdminQuickActionCard("Nova notícia", Icons.Default.Article, { onNavigate(AdminSection.NEWS) }, modifier) }
-                )
-                AdminAdaptivePair(
-                    first = { modifier -> AdminQuickActionCard("Adicionar mídia", Icons.Default.CloudUpload, { onNavigate(AdminSection.MEDIA) }, modifier) },
-                    second = { modifier -> AdminQuickActionCard("Aprovar membros", Icons.Default.PersonAdd, { onNavigate(AdminSection.MEMBERS) }, modifier) }
-                )
-                AdminAdaptivePair(
-                    first = { modifier -> AdminQuickActionCard("Novo destaque", Icons.Default.ViewCarousel, { onNavigate(AdminSection.BANNERS) }, modifier) },
-                    second = { modifier -> AdminQuickActionCard("Atualizar culto", Icons.Default.Event, { onNavigate(AdminSection.SERVICES) }, modifier) }
-                )
-                AdminAdaptivePair(
-                    first = { modifier -> AdminQuickActionCard("Curso IBR", Icons.Default.School, { onNavigate(AdminSection.IBR) }, modifier) },
-                    second = { modifier -> AdminQuickActionCard("Loja XP", Icons.Default.CardGiftcard, { showXpShop = true }, modifier) }
                 )
             }
         }
@@ -224,7 +236,8 @@ fun AdminDashboard(
         if (membersExpanded) {
             item { AdminMenuItem("Membros", "Aprovações e permissões", Icons.Default.People, { onNavigate(AdminSection.MEMBERS) }) }
             item { AdminMenuItem("Perfis dos Membros", "Dados e informações dos usuários", Icons.Default.AccountBox, { onNavigate(AdminSection.PROFILES) }) }
-            item { AdminMenuItem("Loja XP", "Recompensas, estoque e resgates da Jornada", Icons.Default.CardGiftcard, { showXpShop = true }) }
+            item { AdminMenuItem("Loja XP", "Recompensas, estoque e itens da Jornada", Icons.Default.CardGiftcard, { xpShopTab = 0 }) }
+            item { AdminMenuItem("Resgates XP", "Consultar solicitações e entregas", Icons.Default.ReceiptLong, { xpShopTab = 1 }) }
         }
 
         item { AdminCategoryTitle("SISTEMA", systemExpanded) { systemExpanded = !systemExpanded; adminUiPrefs.edit().putBoolean("category_system", systemExpanded).apply() } }
@@ -232,6 +245,64 @@ fun AdminDashboard(
             item { AdminMenuItem("Abas do Aplicativo", "Organização dos atalhos e seções", Icons.Default.Tab, { onNavigate(AdminSection.TABS) }) }
             item { AdminMenuItem("Configurações", "Preferências gerais do aplicativo", Icons.Default.Settings, { onNavigate(AdminSection.SETTINGS) }) }
             item { AdminMenuItem("Sobre", "Informações institucionais", Icons.Default.Info, { onNavigate(AdminSection.ABOUT) }) }
+        }
+    }
+    if (showCustomize) {
+        var draft by remember { mutableStateOf(pinned) }
+        AlertDialog(
+            onDismissRequest = { showCustomize = false },
+            title = { Text("Personalizar ações rápidas") },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    Text("Escolha quatro atalhos (${draft.size}/4). As demais ações continuam disponíveis.",
+                        style = MaterialTheme.typography.bodyMedium)
+                    AdminDashboardPresentation.available.forEach { id ->
+                        val shortcut = shortcuts[id] ?: return@forEach
+                        val selected = id in draft
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable(enabled = selected || draft.size < 4) {
+                                draft = AdminDashboardPresentation.toggle(draft, id)
+                            }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(checked = selected, enabled = selected || draft.size < 4,
+                                onCheckedChange = { draft = AdminDashboardPresentation.toggle(draft, id) })
+                            Icon(shortcut.icon, null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(shortcut.title, modifier = Modifier.weight(1f))
+                        }
+                    }
+                    TextButton(onClick = { draft = AdminDashboardPresentation.defaults }) { Text("Restaurar padrão") }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = draft.size == 4, onClick = {
+                    pinned = AdminDashboardPresentation.normalize(draft)
+                    adminUiPrefs.edit().putString("dashboard_shortcuts_v1", pinned.joinToString(",")).apply()
+                    showCustomize = false
+                }) { Text("Salvar") }
+            },
+            dismissButton = { TextButton(onClick = { showCustomize = false }) { Text("Cancelar") } }
+        )
+    }
+
+}
+
+private data class AdminDashboardShortcut(val id: String, val title: String, val icon: ImageVector, val open: () -> Unit)
+
+@Composable
+private fun AdminShortcutGrid(shortcuts: List<AdminDashboardShortcut>) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth >= 300.dp && androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.15f) 2 else 1
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            shortcuts.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { item ->
+                        AdminQuickActionCard(item.title, item.icon, item.open, Modifier.weight(1f))
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
         }
     }
 }
@@ -316,7 +387,7 @@ fun AdminQuickActionCard(title: String, icon: ImageVector, onClick: () -> Unit, 
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f)),
-        modifier = modifier.clickable { onClick() }
+        modifier = modifier.heightIn(min = 56.dp).clickable { onClick() }
     ) {
         Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))

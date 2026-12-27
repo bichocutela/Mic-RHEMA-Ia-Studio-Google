@@ -28,7 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun IbrMainScreen(onNavigateToCourse: (String) -> Unit) {
+fun IbrMainScreen(onNavigateToCourse: (String) -> Unit, onNavigateToLesson: (String, String) -> Unit) {
     val loggedInMember = loggedInMemberState.value
     if (loggedInMember == null) {
         LoginScreen(onLoginSuccess = {})
@@ -79,27 +79,11 @@ fun IbrMainScreen(onNavigateToCourse: (String) -> Unit) {
             }
 
             val courses = ibrCoursesState.toList()
-            var completedModules = 0
-            var totalTime = 0
-            courses.forEach { course ->
-                val completed = course.chapters.isNotEmpty() && course.chapters.all { chapter ->
-                    val p = ibrProgressState.find { it.courseId == course.id && it.chapterId == chapter.id }
-                    if (p?.isCompleted == true) {
-                        totalTime += chapter.durationMinutes
-                        true
-                    } else false
-                }
-                if (completed) completedModules++
-            }
+            val progress = ibrProgressState.toList()
+            val completedModules = courses.count { IbrStudyPresentation.completed(it, progress) }
+            val totalTime = IbrStudyPresentation.completedMinutes(courses, progress)
             val progressPercent = if (courses.isEmpty()) 0f else completedModules.toFloat() / courses.size
-            val allLessons = courses.flatMap { c -> c.chapters.map { ch -> c to ch } }
-            val nextLesson = allLessons.firstOrNull { (c, ch) ->
-                isIbrChapterUnlocked(c, ch) &&
-                    ibrProgressState.find { it.courseId == c.id && it.chapterId == ch.id }?.let { it.lastPositionSeconds > 0 && !it.isCompleted } == true
-            } ?: allLessons.firstOrNull { (c, ch) ->
-                isIbrChapterUnlocked(c, ch) &&
-                    ibrProgressState.none { it.courseId == c.id && it.chapterId == ch.id && it.isCompleted }
-            }
+            val nextLesson = IbrStudyPresentation.next(courses, progress)
             val localContext = LocalContext.current
 
             LazyColumn(
@@ -118,13 +102,24 @@ fun IbrMainScreen(onNavigateToCourse: (String) -> Unit) {
                 }
                 nextLesson?.let { lesson ->
                     item {
-                        IbrContinueStudyingCard(lesson.first, lesson.second) { onNavigateToCourse(lesson.first.id) }
+                        IbrContinueStudyingCard(lesson.first, lesson.second) {
+                            // Same start bookkeeping as opening an unlocked lesson inside its module.
+                            val currentCourses = ibrCoursesState.toList()
+                            val index = currentCourses.indexOfFirst { it.id == lesson.first.id }
+                            val currentCourse = currentCourses.getOrNull(index)
+                            val currentChapter = currentCourse?.chapters?.find { it.id == lesson.second.id }
+                            val currentProgress = ibrProgressState.toList()
+                            if (currentCourse != null && currentChapter != null &&
+                                !IbrStudyPresentation.locked(currentCourses, index, currentProgress) &&
+                                isIbrChapterUnlocked(currentCourse, currentChapter, currentProgress)) {
+                                markIbrChapterStarted(localContext, currentCourse, currentChapter)
+                                onNavigateToLesson(currentCourse.id, currentChapter.id)
+                            }
+                        }
                     }
                 }
-                var previousCourseCompleted = true
                 courses.forEachIndexed { index, course ->
-                    val automaticLocked = index > 0 && !previousCourseCompleted
-                    val locked = isIbrCourseLocked(course, automaticLocked)
+                    val locked = IbrStudyPresentation.locked(courses, index, progress)
                     item {
                         IbrModuleCard(course, locked) {
                             if (locked) {
@@ -132,9 +127,6 @@ fun IbrMainScreen(onNavigateToCourse: (String) -> Unit) {
                                 android.widget.Toast.makeText(localContext, message, android.widget.Toast.LENGTH_SHORT).show()
                             } else onNavigateToCourse(course.id)
                         }
-                    }
-                    previousCourseCompleted = course.chapters.isNotEmpty() && course.chapters.all { chapter ->
-                        ibrProgressState.any { it.courseId == course.id && it.chapterId == chapter.id && it.isCompleted }
                     }
                 }
             }

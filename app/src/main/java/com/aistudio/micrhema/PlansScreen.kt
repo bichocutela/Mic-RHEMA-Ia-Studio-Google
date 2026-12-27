@@ -32,8 +32,9 @@ import kotlinx.coroutines.tasks.await
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlansScreen(initialThemeName: String? = null, initialPlanId: String? = null, onNavigateToBible: (String, Int) -> Unit = { _, _ -> }) {
+fun PlansScreen(initialThemeName: String? = null, initialPlanId: String? = null, onNavigateToBible: (String, Int, Int?, String) -> Unit = { _, _, _, _ -> }) {
     val allPlans = if (biblePlansState.isEmpty()) PlansData.categories else biblePlansState
+    val context = androidx.compose.ui.platform.LocalContext.current
     var selectedCategory by remember { mutableStateOf<PlanCategory?>(null) }
     var selectedTheme by remember { mutableStateOf<PlanTheme?>(null) }
 
@@ -88,12 +89,12 @@ fun PlansScreen(initialThemeName: String? = null, initialPlanId: String? = null,
                 theme = selectedTheme!!,
                 onBack = { selectedTheme = null },
                 onGoToVerse = { verseRef ->
-                    val parts = verseRef.split(" ")
-                    if (parts.size >= 2) {
-                        val book = if (parts[0].first().isDigit()) parts[0] + " " + parts[1] else parts[0]
-                        val chapStr = verseRef.substringAfter(book).trim().split(":").firstOrNull()
-                        val chap = chapStr?.toIntOrNull() ?: 1
-                        onNavigateToBible(book, chap)
+                    val reference = ContentNavigation.parsePlanReference(verseRef)
+                    if (reference == null) {
+                        android.widget.Toast.makeText(context, "Referência bíblica indisponível.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        val version = BollsBibleCatalog.normalize(reference.version ?: BibleReadingPreferences.getLastReading(context)?.version)
+                        onNavigateToBible(reference.book, reference.chapter, reference.verse, version)
                     }
                 }
             )
@@ -120,7 +121,8 @@ fun PlansScreen(initialThemeName: String? = null, initialPlanId: String? = null,
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainPlansScreen(onCategoryClick: (PlanCategory) -> Unit, onThemeClick: (PlanTheme) -> Unit) {
-    val randomThemes = remember { (if (biblePlansState.isEmpty()) PlansData.categories else biblePlansState).flatMap { it.themes }.shuffled() }
+    val categories = if (biblePlansState.isEmpty()) PlansData.categories else biblePlansState.toList()
+    val randomThemes = remember(categories) { categories.flatMap { it.themes }.shuffled() }
     var currentBannerIndex by remember { mutableStateOf(0) }
 
     LaunchedEffect(randomThemes) {
@@ -211,7 +213,7 @@ fun MainPlansScreen(onCategoryClick: (PlanCategory) -> Unit, onThemeClick: (Plan
             Spacer(modifier = Modifier.height(8.dp))
 
             LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
+                columns = GridCells.Adaptive(minSize = 140.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -228,12 +230,12 @@ fun MainPlansScreen(onCategoryClick: (PlanCategory) -> Unit, onThemeClick: (Plan
                     ) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                             Text(
-                                text = category.name.uppercase(),
+                                text = category.name,
                                 color = contrastingContentColor(category.color),
                                 fontWeight = FontWeight.Bold,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(7.dp),
-                                fontSize = 12.sp
+                                style = MaterialTheme.typography.bodyMedium
                             )
                         }
                     }
@@ -386,11 +388,16 @@ fun ThemeDetailScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         theme.verses.forEach { verse ->
-                            Text(
-                                text = "📖 $verse",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
+                            val usable = ContentNavigation.parsePlanReference(verse) != null
+                            TextButton(
+                                onClick = { onGoToVerse(verse) },
+                                enabled = usable,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
+                            ) {
+                                Text(verse, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                Text(if (usable) "Ler" else "Indisponível", style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
                 }
@@ -440,8 +447,10 @@ fun ThemeDetailScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
+                val firstValidReference = theme.verses.firstOrNull { ContentNavigation.parsePlanReference(it) != null }
                 OutlinedButton(
-                    onClick = { onGoToVerse(theme.verses.firstOrNull() ?: "") },
+                    onClick = { firstValidReference?.let(onGoToVerse) },
+                    enabled = firstValidReference != null,
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                     shape = RoundedCornerShape(26.dp)
                 ) {

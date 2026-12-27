@@ -50,8 +50,7 @@ fun ServicesScreen(initialServiceId: String? = null) {
             onRefresh = {
                 coroutineScope.launch {
                     isRefreshing = true
-                    forceRefreshData()
-                    isRefreshing = false
+                    try { forceRefreshData() } finally { isRefreshing = false }
                 }
             },
             modifier = Modifier.padding(paddingValues).fillMaxSize()
@@ -87,7 +86,7 @@ fun ServicesScreen(initialServiceId: String? = null) {
                     item { EmptyServicesCard("Nenhum evento especial publicado no momento.") }
                 } else {
                     items(publicEvents, key = { it.id.ifBlank { "${it.startDate}-${it.title}" } }) { event ->
-                        EventCard(event, if (event.description.isNotBlank()) ({ selectedEvent = event }) else null)
+                        EventCard(event) { selectedEvent = event }
                     }
                 }
             }

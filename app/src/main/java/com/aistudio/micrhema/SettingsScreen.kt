@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
@@ -95,13 +96,12 @@ fun SettingsScreen(onNavigateProfile: () -> Unit = {}) {
     var occupiedBytes by remember { mutableLongStateOf(0L) }
     var pendingConfirmation by remember { mutableStateOf<String?>(null) }
     val hasSdCard = remember { context.getExternalFilesDirs(null).filterNotNull().size > 1 }
-    val sectionIds = listOf("appearance", "reading", "downloads", "notifications", "favorites") +
-        if (loggedInMember != null) listOf("account") else emptyList()
     val sectionPreferences = remember(context) {
         context.getSharedPreferences("micrhema_settings_ui", Context.MODE_PRIVATE)
     }
     var expandedSections by remember {
-        mutableStateOf(sectionPreferences.getStringSet("expanded_sections", emptySet())?.toSet() ?: emptySet())
+        val previous = sectionPreferences.getStringSet("expanded_sections", emptySet())?.toSet().orEmpty()
+        mutableStateOf(if (!sectionPreferences.contains("split_audio_section") && "reading" in previous) previous + "audio" else previous)
     }
 
     fun refreshStorageSize() {
@@ -114,7 +114,7 @@ fun SettingsScreen(onNavigateProfile: () -> Unit = {}) {
 
     fun updateExpandedSections(newSections: Set<String>) {
         expandedSections = newSections
-        sectionPreferences.edit().putStringSet("expanded_sections", newSections).apply()
+        sectionPreferences.edit().putStringSet("expanded_sections", newSections).putBoolean("split_audio_section", true).apply()
     }
 
     fun toggleSection(id: String) {
@@ -161,23 +161,12 @@ fun SettingsScreen(onNavigateProfile: () -> Unit = {}) {
         ) {
             item {
                 SettingsSection(
-                    title = "Geral",
-                    summary = "Tema, cor e tamanho dos textos.",
+                    title = "Aparência",
+                    summary = "${themeNames[settings.themeModeOption.name]} • ${colorNames[settings.accentColor.name]} • Fonte ${fontNames[settings.fontSizeIndex.coerceIn(0, 4)]}",
                     icon = Icons.Default.Palette,
                     expanded = "appearance" in expandedSections,
                     onToggle = { toggleSection("appearance") }
                 ) {
-                    SettingsSwitch("Modo leitura", "Oculta ações dos versículos para uma leitura mais limpa.", settings.readingModeEnabled) {
-                        updateSettings(settings.copy(readingModeEnabled = it))
-                    }
-                    SettingsSlider(
-                        title = "Tamanho da fonte",
-                        summary = "Atual: ${fontNames[settings.fontSizeIndex.coerceIn(0, 4)]}",
-                        value = settings.fontSizeIndex.toFloat(),
-                        min = 0f,
-                        max = 4f,
-                        steps = 3
-                    ) { updateSettings(settings.copy(fontSizeIndex = it.toInt().coerceIn(0, 4))) }
                     SettingsDropdown("Tema", "Define a aparência geral do aplicativo.", themeNames[settings.themeModeOption.name] ?: "Sistema", themeNames.values.toList()) { selected ->
                         val key = themeNames.entries.firstOrNull { it.value == selected }?.key ?: ThemeModeOption.SYSTEM.name
                         updateSettings(settings.copy(themeModeOption = ThemeModeOption.valueOf(key)))
@@ -186,21 +175,33 @@ fun SettingsScreen(onNavigateProfile: () -> Unit = {}) {
                         val key = colorNames.entries.firstOrNull { it.value == selected }?.key ?: AccentColor.BLUE.name
                         updateSettings(settings.copy(accentColor = AccentColor.valueOf(key)))
                     }
-                    SettingsDropdown("Fonte para leitura", "Usada no texto dos versículos.", readingFontNames[settings.readingFont.name] ?: "Roboto", readingFontNames.values.toList()) { selected ->
-                        val key = readingFontNames.entries.firstOrNull { it.value == selected }?.key ?: ReadingFont.ROBOTO.name
-                        updateSettings(settings.copy(readingFont = ReadingFont.valueOf(key)))
-                    }
+
+                    SettingsSlider(
+                        title = "Tamanho da fonte",
+                        summary = "Atual: ${fontNames[settings.fontSizeIndex.coerceIn(0, 4)]}",
+                        value = settings.fontSizeIndex.toFloat(),
+                        min = 0f,
+                        max = 4f,
+                        steps = 3
+                    ) { updateSettings(settings.copy(fontSizeIndex = it.toInt().coerceIn(0, 4))) }
                 }
             }
 
             item {
                 SettingsSection(
-                    "Leitura e áudio",
-                    "Opções essenciais para ler e ouvir.",
+                    "Leitura da Bíblia",
+                    "Fonte dos versículos, modo leitura e posição.",
                     Icons.Default.MenuBook,
                     expanded = "reading" in expandedSections,
                     onToggle = { toggleSection("reading") }
                 ) {
+                    SettingsSwitch("Modo leitura", "Oculta ações dos versículos para uma leitura mais limpa.", settings.readingModeEnabled) {
+                        updateSettings(settings.copy(readingModeEnabled = it))
+                    }
+                    SettingsDropdown("Fonte para leitura", "Usada no texto dos versículos.", readingFontNames[settings.readingFont.name] ?: "Roboto", readingFontNames.values.toList()) { selected ->
+                        val key = readingFontNames.entries.firstOrNull { it.value == selected }?.key ?: ReadingFont.ROBOTO.name
+                        updateSettings(settings.copy(readingFont = ReadingFont.valueOf(key)))
+                    }
                     SettingsSwitch("Manter a tela ligada", "Evita que a tela apague enquanto você lê.", settings.keepScreenOn) {
                         updateSettings(settings.copy(keepScreenOn = it))
                     }
@@ -210,6 +211,18 @@ fun SettingsScreen(onNavigateProfile: () -> Unit = {}) {
                     SettingsSwitch("Rolagem automática", "Avança suavemente pelos versículos durante a leitura.", settings.autoScroll) {
                         updateSettings(settings.copy(autoScroll = it))
                     }
+
+                }
+            }
+
+            item {
+                SettingsSection(
+                    "Áudio e reprodução",
+                    "${settings.playbackSpeed}x • Pular ${settings.skipTime}s",
+                    Icons.Default.Headphones,
+                    expanded = "audio" in expandedSections,
+                    onToggle = { toggleSection("audio") }
+                ) {
                     SettingsDropdown("Velocidade", "Ajusta a velocidade do player aberto.", "${settings.playbackSpeed}x", listOf("0.75x", "1.0x", "1.25x", "1.5x", "2.0x")) {
                         updateSettings(settings.copy(playbackSpeed = it.removeSuffix("x").toFloatOrNull() ?: 1.0f))
                     }
@@ -230,39 +243,8 @@ fun SettingsScreen(onNavigateProfile: () -> Unit = {}) {
 
             item {
                 SettingsSection(
-                    "Downloads e dados",
-                    "Rede, armazenamento e arquivos baixados.",
-                    Icons.Default.Download,
-                    expanded = "downloads" in expandedSections,
-                    onToggle = { toggleSection("downloads") }
-                ) {
-                    SettingsSwitch("Apenas no Wi-Fi", "Evita downloads usando dados móveis.", settings.wifiOnlyDownloads) {
-                        updateSettings(settings.copy(wifiOnlyDownloads = it))
-                    }
-                    if (hasSdCard) {
-                        SettingsDropdown("Pasta de armazenamento", "Escolha onde guardar os downloads.", if (settings.storageFolder == "SD Card") "Cartão SD" else "Pasta do app", listOf("Pasta do app", "Cartão SD")) {
-                            updateSettings(settings.copy(storageFolder = if (it == "Cartão SD") "SD Card" else "Interno"))
-                        }
-                    }
-                    SettingsSwitch("Limpar downloads antigos", "Remove automaticamente arquivos antigos do app.", settings.autoCleanOldDownloads) {
-                        updateSettings(settings.copy(autoCleanOldDownloads = it))
-                    }
-                    SettingsSwitch("Economizar dados móveis", "Reduz carregamentos em redes móveis.", settings.saveMobileData) { updateSettings(settings.copy(saveMobileData = it)) }
-                    SettingsAction("Espaço ocupado", formatStorageSize(occupiedBytes), icon = Icons.Default.Storage) { refreshStorageSize() }
-                    SettingsAction("Limpar cache", "Remove arquivos temporários, sem apagar downloads.", icon = Icons.Default.DeleteSweep) {
-                        context.cacheDir.deleteRecursively()
-                        android.widget.Toast.makeText(context, "Cache seguro limpo.", android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                    SettingsAction("Limpar downloads", "Remove somente os arquivos baixados pelo MIC Rhema.", icon = Icons.Default.DeleteSweep, color = MaterialTheme.colorScheme.error) {
-                        pendingConfirmation = "downloads"
-                    }
-                }
-            }
-
-            item {
-                SettingsSection(
                     "Notificações",
-                    "Escolha quais avisos deseja receber.",
+                    if (settings.notificationsEnabled) "Ativadas • escolha quais avisos receber." else "Pausadas • toque para configurar.",
                     Icons.Default.Notifications,
                     expanded = "notifications" in expandedSections,
                     onToggle = { toggleSection("notifications") }
@@ -308,20 +290,30 @@ fun SettingsScreen(onNavigateProfile: () -> Unit = {}) {
 
             item {
                 SettingsSection(
-                    "Mais opções",
-                    "Preferências avançadas e recuperação.",
-                    Icons.Default.Tune,
-                    expanded = "favorites" in expandedSections,
-                    onToggle = { toggleSection("favorites") }
+                    "Downloads e dados",
+                    "Rede, armazenamento e arquivos baixados.",
+                    Icons.Default.Download,
+                    expanded = "downloads" in expandedSections,
+                    onToggle = { toggleSection("downloads") }
                 ) {
-                    SettingsSwitch("Pré-carregar imagens", "Carrega capas antecipadamente.", settings.preloadImages) { updateSettings(settings.copy(preloadImages = it)) }
-                    SettingsSwitch("Atualizar conteúdo automaticamente", "Busca novidades quando houver internet.", settings.autoUpdateContent) { updateSettings(settings.copy(autoUpdateContent = it)) }
-                    SettingsSwitch("Histórico de reprodução", "Mostra livros, vídeos e áudios acessados recentemente.", settings.trackPlaybackHistory) { updateSettings(settings.copy(trackPlaybackHistory = it)) }
-                    SettingsAction("Limpar histórico", "Remove a lista de conteúdos vistos recentemente.", icon = Icons.Default.DeleteSweep, color = MaterialTheme.colorScheme.error) {
-                        pendingConfirmation = "history"
+                    SettingsSwitch("Apenas no Wi-Fi", "Evita downloads usando dados móveis.", settings.wifiOnlyDownloads) {
+                        updateSettings(settings.copy(wifiOnlyDownloads = it))
                     }
-                    SettingsAction("Restaurar configurações", "Volta todas as preferências aos valores recomendados.", icon = Icons.Default.RestartAlt, color = MaterialTheme.colorScheme.error) {
-                        pendingConfirmation = "settings"
+                    if (hasSdCard) {
+                        SettingsDropdown("Pasta de armazenamento", "Escolha onde guardar os downloads.", if (settings.storageFolder == "SD Card") "Cartão SD" else "Pasta do app", listOf("Pasta do app", "Cartão SD")) {
+                            updateSettings(settings.copy(storageFolder = if (it == "Cartão SD") "SD Card" else "Interno"))
+                        }
+                    }
+                    SettingsSwitch("Limpar downloads antigos", "Remove automaticamente arquivos antigos do app.", settings.autoCleanOldDownloads) {
+                        updateSettings(settings.copy(autoCleanOldDownloads = it))
+                    }
+                    SettingsSwitch("Economizar dados móveis", "Reduz carregamentos em redes móveis.", settings.saveMobileData) { updateSettings(settings.copy(saveMobileData = it)) }
+                    SettingsAction("Espaço ocupado", formatStorageSize(occupiedBytes), icon = Icons.Default.Storage) { refreshStorageSize() }
+                    SettingsAction("Limpar cache", "Remove arquivos temporários, sem apagar downloads.", icon = Icons.Default.DeleteSweep) {
+                        pendingConfirmation = "cache"
+                    }
+                    SettingsAction("Limpar downloads", "Remove somente os arquivos baixados pelo MIC Rhema.", icon = Icons.Default.DeleteSweep, color = MaterialTheme.colorScheme.error) {
+                        pendingConfirmation = "downloads"
                     }
                 }
             }
@@ -353,11 +345,31 @@ fun SettingsScreen(onNavigateProfile: () -> Unit = {}) {
                         }
                         SettingsAction("Abrir meu perfil", "Veja e atualize seus dados pessoais.", icon = Icons.Default.Person) { onNavigateProfile() }
                         SettingsAction("Sair da conta", "Encerra esta sessão no aparelho.", icon = Icons.Default.Logout, color = MaterialTheme.colorScheme.error) {
-                            MemberManager.setLoggedInMember(context, null)
+                            pendingConfirmation = "logout"
                         }
                     }
                 }
             }
+            item {
+                SettingsSection(
+                    "Preferências avançadas",
+                    "Carregamento, histórico e restauração.",
+                    Icons.Default.Tune,
+                    expanded = "favorites" in expandedSections,
+                    onToggle = { toggleSection("favorites") }
+                ) {
+                    SettingsSwitch("Pré-carregar imagens", "Carrega capas antecipadamente.", settings.preloadImages) { updateSettings(settings.copy(preloadImages = it)) }
+                    SettingsSwitch("Atualizar conteúdo automaticamente", "Busca novidades quando houver internet.", settings.autoUpdateContent) { updateSettings(settings.copy(autoUpdateContent = it)) }
+                    SettingsSwitch("Histórico de reprodução", "Mostra livros, vídeos e áudios acessados recentemente.", settings.trackPlaybackHistory) { updateSettings(settings.copy(trackPlaybackHistory = it)) }
+                    SettingsAction("Limpar histórico", "Remove a lista de conteúdos vistos recentemente.", icon = Icons.Default.DeleteSweep, color = MaterialTheme.colorScheme.error) {
+                        pendingConfirmation = "history"
+                    }
+                    SettingsAction("Restaurar configurações", "Volta todas as preferências aos valores recomendados.", icon = Icons.Default.RestartAlt, color = MaterialTheme.colorScheme.error) {
+                        pendingConfirmation = "settings"
+                    }
+                }
+            }
+
             item { Spacer(Modifier.height(16.dp)) }
         }
     }
@@ -366,6 +378,8 @@ fun SettingsScreen(onNavigateProfile: () -> Unit = {}) {
         val (title, message) = when (action) {
             "downloads" -> "Limpar downloads?" to "Os arquivos baixados pelo MIC Rhema serão removidos deste aparelho."
             "history" -> "Limpar histórico?" to "A lista de conteúdos vistos recentemente será apagada."
+            "cache" -> "Limpar cache?" to "Os arquivos temporários serão removidos; os downloads permanecerão."
+            "logout" -> "Sair da conta?" to "Sua sessão será encerrada neste aparelho."
             else -> "Restaurar configurações?" to "Todas as preferências voltarão aos valores recomendados."
         }
         AlertDialog(
@@ -377,7 +391,12 @@ fun SettingsScreen(onNavigateProfile: () -> Unit = {}) {
                     when (action) {
                         "downloads" -> { DownloadHelper.clearDownloads(context); refreshStorageSize() }
                         "history" -> { recentlyViewedState.clear(); LocalDataManager.saveAll(context) }
-                        else -> updateSettings(UserSettings())
+                        "cache" -> {
+                            context.cacheDir.deleteRecursively()
+                            android.widget.Toast.makeText(context, "Cache limpo.", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                        "logout" -> MemberManager.setLoggedInMember(context, null)
+                        "settings" -> updateSettings(UserSettings())
                     }
                     pendingConfirmation = null
                 }) { Text("Confirmar") }
@@ -410,9 +429,9 @@ private fun SettingsHero(syncStatus: SettingsSyncStatus, accountName: String?) {
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(if (syncStatus == SettingsSyncStatus.SYNCED) Icons.Default.CloudDone else Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+            Icon(if (syncStatus == SettingsSyncStatus.SYNCED) Icons.Default.CloudDone else Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
             Spacer(Modifier.width(10.dp))
-            Column {
+            Column(Modifier.weight(1f)) {
                 val title = when (syncStatus) {
                     SettingsSyncStatus.SAVING -> "Salvando preferências…"
                     SettingsSyncStatus.SYNCED -> "Preferências sincronizadas"
