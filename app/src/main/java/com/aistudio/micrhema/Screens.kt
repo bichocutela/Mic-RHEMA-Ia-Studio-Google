@@ -31,141 +31,9 @@ import androidx.compose.foundation.clickable
 
 @Composable
 fun MembersScreen() {
-    val loggedInMember = loggedInMemberState.value
-    if (loggedInMember == null) {
-        LoginScreen(onLoginSuccess = {})
-        return
-    }
-    val context = LocalContext.current
-    var phone by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
-    var isLoginMode by remember { mutableStateOf(true) }
-
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    Icons.Default.Person,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Área de Membros",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-            }
-
-            if (!loggedInMember.isApproved) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(54.dp), tint = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text("Solicitação Enviada", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text("Aguarde a aprovação do administrador para acessar os conteúdos exclusivos. Você será notificado ou poderá verificar aqui mais tarde.", textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f))
-                    Spacer(modifier = Modifier.height(16.dp))
-                    OutlinedButton(onClick = { MemberManager.setLoggedInMember(context, null) }) {
-                        Text("Sair")
-                    }
-                }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp)
-                ) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text("Olá, ${loggedInMember.name}!", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(loggedInMember.phone, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (loggedInMember.isIbr) AssistChip(onClick = {}, label = { Text("Aluno IBR") }, leadingIcon = { Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp)) })
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text("Meus Favoritos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    if (favoriteItemsState.isEmpty()) {
-                        Text("Você ainda não adicionou nenhum devocional ou versículo aos favoritos.", color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyMedium)
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(favoriteItemsState) { fav ->
-                                Card(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                                ) {
-                                    Column(modifier = Modifier.padding(12.dp)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.Top
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(fav.reference, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                                Spacer(modifier = Modifier.height(3.dp))
-                                                Text(fav.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                            }
-                                            IconButton(onClick = {
-                                                BibleReadingPreferences.removeLocalFavorite(context, fav.id)
-                                                removeFavorite(fav.id)
-                                            }) {
-                                                Icon(Icons.Default.Favorite, contentDescription = "Remover favorito", tint = MaterialTheme.colorScheme.error)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (favoriteItemsState.isEmpty()) Spacer(modifier = Modifier.weight(1f))
-                    else Spacer(modifier = Modifier.height(10.dp))
-
-                    OutlinedButton(
-                        onClick = { MemberManager.setLoggedInMember(context, null) },
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
-                    ) {
-                        Icon(Icons.Default.ExitToApp, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Sair da Conta")
-                    }
-                }
-            }
-        }
-    }
+    val member = loggedInMemberState.value
+    if (member == null) LoginScreen(onLoginSuccess = {})
+    else MemberCentralScreen(member)
 }
 
 @Composable
@@ -449,6 +317,7 @@ fun AdminScreen(initialSection: String? = null) {
                     AdminSection.PRAYERS -> "Pedidos de Oração"
                     AdminSection.TEAM -> "Equipe"
                     AdminSection.MEMBERS -> "Membros"
+                    AdminSection.MEMBER_CENTRAL -> "Central de Membros"
                     AdminSection.PROFILES -> "Perfis dos Membros"
                     AdminSection.TABS -> "Abas do Aplicativo"
                     AdminSection.SETTINGS -> "Configurações"
@@ -477,6 +346,7 @@ fun AdminScreen(initialSection: String? = null) {
                             AdminSection.DISCIPULADO -> EditDiscipuladoSection()
                             AdminSection.TEAM -> EditTeamSection()
                             AdminSection.MEMBERS -> EditMembersSection()
+                            AdminSection.MEMBER_CENTRAL -> AdminMemberCentralScreen()
                             AdminSection.ABOUT -> EditAboutSection()
                             AdminSection.BANNERS -> EditBannersSection()
                             AdminSection.LIVE -> EditLiveStreamSection()

@@ -1,0 +1,37 @@
+name: Validate members central access
+
+on:
+  pull_request:
+    paths:
+      - 'firestore.rules'
+      - 'tests/member-central.rules.test.mjs'
+      - '.github/workflows/member-central-check.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  access:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install isolated emulator test dependencies
+        run: |
+          mkdir -p "$RUNNER_TEMP/member-central"
+          npm install --prefix "$RUNNER_TEMP/member-central" firebase-tools@14 @firebase/rules-unit-testing@4 firebase@11
+          cp tests/member-central.rules.test.mjs "$RUNNER_TEMP/member-central/"
+          printf '%s\n' '{"emulators":{"firestore":{"port":8080},"ui":{"enabled":false}}}' > "$RUNNER_TEMP/member-central/firebase.json"
+      - name: Test member permissions on a synthetic project
+        env:
+          RULES_PATH: ${{ github.workspace }}/firestore.rules
+        run: |
+          cd "$RUNNER_TEMP/member-central"
+          ./node_modules/.bin/firebase emulators:exec --project demo-micrhema-central --only firestore 'node --test member-central.rules.test.mjs'
