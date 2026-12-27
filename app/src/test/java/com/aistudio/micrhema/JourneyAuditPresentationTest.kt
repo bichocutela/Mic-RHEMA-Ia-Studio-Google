@@ -41,4 +41,29 @@ class JourneyAuditPresentationTest {
         assertEquals("0 aulas", profileCount(0, "aula", "aulas"))
         assertEquals("2 aulas", profileCount(2, "aula", "aulas"))
     }
+
+    @Test fun confirmedCentralSummaryComputesAccuracyUsingServerTotals() {
+        val summary = requireNotNull(QuizServerSummary.validated(20, 20, 15, 4))
+        assertFalse(summary.incomplete)
+        assertEquals("75%", journeyAccuracyDisplay(summary.answered, summary.correct, summary.incomplete).precision)
+    }
+    @Test fun unknownLegacyOutcomesAreNotCountedAsMisses() {
+        val summary = requireNotNull(QuizServerSummary.validated(20, 14, 10, 3))
+        assertTrue(summary.incomplete)
+        assertEquals("—", journeyAccuracyDisplay(summary.answered, summary.correct, summary.incomplete).precision)
+    }
+    @Test fun invalidResponseDoesNotReplaceLocalHistory() {
+        assertNull(QuizServerSummary.validated(20, 21, 4, 0))
+        assertNull(QuizServerSummary.validated(20, 10, 11, 0))
+        assertNull(QuizServerSummary.validated(20, 10, 5, 6))
+    }
+    @Test fun firstConfirmedAnswerUpdatesSummaryWithoutGrantingXp() {
+        val summary = requireNotNull(QuizServerSummary.validated(20, 20, 15, 4))
+        val next = summary.afterConfirmedAnswer(isCorrect = true, isHard = true)
+        assertEquals(21, next.answered)
+        assertEquals(21, next.knownOutcomes)
+        assertEquals(16, next.correct)
+        assertEquals(5, next.hardCorrect)
+        assertFalse(next.incomplete)
+    }
 }

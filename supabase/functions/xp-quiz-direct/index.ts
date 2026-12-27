@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@5.10.0";
+import { summarizeQuiz } from "./quiz-summary.ts";
 
 const FIREBASE_PROJECT_ID = "mic-rhema";
 const FIREBASE_ISSUER = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
@@ -199,27 +200,26 @@ Deno.serve(async (request) => {
     if (action === "status" || action === "next_question") {
       const difficulty = difficultyFromToken(clean(input.difficulty, 20)) ?? "easy";
       const ids = [...questions.values()].filter((question) => question.difficulty === difficulty).map((question) => question.id);
-      const localAnswered = new Set(stringList(input.answeredIds).filter((id) => ids.includes(id)));
+      // A contagem geral usa as tentativas confirmadas de todas as dificuldades,
+      // sem mudar a autoridade, os recibos ou a regra de sorteio.
       const [attempts, legacy] = await Promise.all([
-        sb.from("xp_quiz_attempts").select("question_id").eq("member_id", memberId).in("question_id", ids),
-        sb.from("xp_legacy_quiz_receipts").select("question_id").eq("member_id", memberId).in("question_id", ids),
+        sb.from("xp_quiz_attempts").select("question_id,correct").eq("member_id", memberId),
+        sb.from("xp_legacy_quiz_receipts").select("question_id").eq("member_id", memberId),
       ]);
       if (attempts.error) throw attempts.error;
       if (legacy.error) throw legacy.error;
-      const answered = new Set([
-        ...localAnswered,
-        ...(attempts.data ?? []).map((item: any) => String(item.question_id)),
-        ...(legacy.data ?? []).map((item: any) => String(item.question_id)),
-      ]);
-      const unanswered = ids.filter((id) => !answered.has(id));
+      const results = summarizeQuiz([...questions.values()], attempts.data ?? [], legacy.data ?? [], stringList(input.answeredIds));
+      const answered = ids.filter(id => results.answered.has(id));
+      const unanswered = ids.filter(id => !results.answered.has(id));
       const nextId = randomFrom(unanswered);
       const next = nextId ? questions.get(nextId) ?? null : null;
       return json({
         ok: true,
         catalogVersion: QUIZ_CATALOG_VERSION,
         difficulty,
-        answered: answered.size,
+        answered: answered.length,
         total: ids.length,
+        quizSummary: results.summary,
         remaining: unanswered.length,
         question: next ? publicQuestion(next) : null,
         account,

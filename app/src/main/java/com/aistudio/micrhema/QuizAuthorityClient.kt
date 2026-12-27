@@ -35,7 +35,8 @@ data class QuizNextQuestionState(
     val questionId: String?,
     val answered: Int,
     val total: Int,
-    val remaining: Int
+    val remaining: Int,
+    val quizSummary: QuizServerSummary? = null
 )
 
 data class QuizMissionClaimResult(
@@ -187,7 +188,11 @@ object QuizAuthorityClient {
             questionId = questionId,
             answered = response.optInt("answered", 0).coerceAtLeast(0),
             total = response.optInt("total", 0).coerceAtLeast(0),
-            remaining = response.optInt("remaining", 0).coerceAtLeast(0)
+            remaining = response.optInt("remaining", 0).coerceAtLeast(0),
+            quizSummary = response.optJSONObject("quizSummary")?.let { summary ->
+                QuizServerSummary.validated(summary.optInt("answered", -1), summary.optInt("knownOutcomes", -1),
+                    summary.optInt("correct", -1), summary.optInt("hardCorrect", -1))
+            }
         )
     }
 

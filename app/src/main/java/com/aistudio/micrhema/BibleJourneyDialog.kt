@@ -104,6 +104,7 @@ fun BibleJourneyDialog(
     }
 
     val serverCounts = remember(liveMember.id) { mutableStateMapOf<BibleQuizDifficulty, Int>() }
+    var serverSummary by remember(liveMember.id) { mutableStateOf<QuizServerSummary?>(null) }
     val stats = BibleJourneyProgressTracker.stats(liveMember)
     val badgeProgress = calculateBadgeProgress(liveMember)
     val missionProgress = calculateBibleMissionProgress(liveMember)
@@ -150,6 +151,7 @@ fun BibleJourneyDialog(
             .onSuccess { state ->
                 serverAnsweredCount = state.answered
                 serverCounts[difficulty] = state.answered
+                serverSummary = state.quizSummary
                 serverTotalCount = state.total
                 serverRemainingCount = state.remaining
 
@@ -217,7 +219,7 @@ fun BibleJourneyDialog(
                     modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                JourneySummaryCard(stats, badgeProgress, historyIncomplete)
+                JourneySummaryCard(stats, badgeProgress, historyIncomplete, serverSummary)
 
                 Text("Dificuldade", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 JourneyDifficultySelector(
@@ -375,6 +377,7 @@ fun BibleJourneyDialog(
                                             if (value.firstAttempt && serverAnsweredCount >= 0) {
                                                 serverAnsweredCount = (serverAnsweredCount + 1).coerceAtMost(totalDisplay)
                                                 serverCounts[difficulty] = serverAnsweredCount
+                                                serverSummary = serverSummary?.afterConfirmedAnswer(value.result.isCorrect, difficulty == BibleQuizDifficulty.HARD)
                                                 if (serverRemainingCount >= 0) serverRemainingCount = (serverRemainingCount - 1).coerceAtLeast(0)
                                             }
                                         }
@@ -418,6 +421,7 @@ fun BibleJourneyDialog(
                                             .onSuccess { state ->
                                                 serverAnsweredCount = state.answered
                                                 serverCounts[difficulty] = state.answered
+                                                serverSummary = state.quizSummary
                                                 serverTotalCount = state.total
                                                 serverRemainingCount = state.remaining
                                                 val nextId = state.questionId?.takeIf { id -> questions.any { it.id == id } }
@@ -490,21 +494,28 @@ fun BibleJourneyDialog(
 }
 
 @Composable
-private fun JourneySummaryCard(stats: BibleJourneyStats, badgeProgress: BadgeProgressSummary, historyIncomplete: Boolean) {
+private fun JourneySummaryCard(stats: BibleJourneyStats, badgeProgress: BadgeProgressSummary,
+    historyIncomplete: Boolean, serverSummary: QuizServerSummary?
+) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f)),
         shape = RoundedCornerShape(20.dp)
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val display = journeyAccuracyDisplay(stats.answeredQuestions, stats.correctAnswers, historyIncomplete)
+            val display = if (serverSummary != null)
+                journeyAccuracyDisplay(serverSummary.answered, serverSummary.correct, serverSummary.incomplete)
+            else journeyAccuracyDisplay(stats.answeredQuestions, stats.correctAnswers, historyIncomplete)
+            val hardCorrect = serverSummary?.hardCorrect ?: stats.hardCorrectAnswers
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("${stats.totalXp} XP", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 Text("Experiência acumulada", style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider()
                 Text("Precisão: ${display.precision}", fontWeight = FontWeight.SemiBold)
-                Text("${display.answers} • ${stats.hardCorrectAnswers} difíceis registrados", style = MaterialTheme.typography.bodyMedium)
+                Text(if (serverSummary != null) "Histórico confirmado pelo servidor" else "Histórico disponível no perfil", style = MaterialTheme.typography.labelSmall)
+                Text("${display.answers} • $hardCorrect difíceis registrados", style = MaterialTheme.typography.bodyMedium)
                 if (display.incomplete) Text(
-                    "O servidor já confirmou mais respostas do que o histórico de acertos deste aparelho. A precisão total ainda não está disponível.",
+                    if (serverSummary != null) "${serverSummary.knownOutcomes}/${serverSummary.answered} respostas com resultado confirmado. A precisão total depende do histórico restante."
+                    else "O servidor já confirmou mais respostas do que o histórico de acertos deste aparelho. A precisão total ainda não está disponível.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
