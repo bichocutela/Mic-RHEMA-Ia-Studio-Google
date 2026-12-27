@@ -19,6 +19,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.unit.sp
@@ -266,92 +274,145 @@ fun SkeletonItem(
     )
 }
 
+/** Use the same icon in the drawer, mobile bar and administration preview. */
+internal fun micNavigationIcon(item: AppTab): androidx.compose.ui.graphics.vector.ImageVector =
+    when (NavigationPresentation.route(item)) {
+        "home" -> Icons.Default.Home
+        "bible" -> Icons.Default.MenuBook
+        "devocionais" -> Icons.Default.Book
+        "services" -> Icons.Default.DateRange
+        "prayer" -> Icons.Default.VolunteerActivism
+        "ibr" -> Icons.Default.School
+        "discipulado" -> Icons.Default.MenuBook
+        "content" -> Icons.Default.PlayCircle
+        "members" -> Icons.Default.Group
+        "equipe" -> Icons.Default.Badge
+        "donations" -> Icons.Default.Favorite
+        "settings" -> Icons.Default.Settings
+        "about" -> Icons.Default.Info
+        "admin" -> Icons.Default.AdminPanelSettings
+        else -> when (item.iconName) {
+            "MenuBook" -> Icons.Default.MenuBook
+            "Church" -> Icons.Default.Church
+            "School" -> Icons.Default.School
+            "PlayArrow" -> Icons.Default.PlayArrow
+            "VolunteerActivism" -> Icons.Default.VolunteerActivism
+            else -> getIconFromName(item.iconName)
+        }
+    }
+
+@Composable
+internal fun MicDrawerTab(item: AppTab, section: String?, label: String = item.title, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    NavigationDrawerItem(
+        icon = { Icon(micNavigationIcon(item), contentDescription = null) },
+        label = { Text(label) },
+        selected = section == NavigationPresentation.route(item),
+        onClick = onClick,
+        colors = NavigationDrawerItemDefaults.colors(
+            selectedContainerColor = colors.primaryContainer,
+            selectedIconColor = colors.onPrimaryContainer,
+            selectedTextColor = colors.onPrimaryContainer,
+            unselectedContainerColor = Color.Transparent,
+            unselectedIconColor = colors.onSurface,
+            unselectedTextColor = colors.onSurface
+        ),
+        modifier = Modifier.padding(horizontal = 8.dp)
+    )
+}
+
 @Composable
 fun FloatingNavigationBar(
-    items: List<com.aistudio.micrhema.AppTab>,
+    items: List<AppTab>,
     currentRoute: String?,
     onNavigate: (String) -> Unit,
-    onMenuClick: () -> Unit
+    onMenuClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    preview: Boolean = false
 ) {
-    androidx.compose.foundation.layout.Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(16.dp),
-        contentAlignment = Alignment.BottomCenter
+    val colors = MaterialTheme.colorScheme
+    val lightGold = currentSettingsState.value.accentColor == AccentColor.GOLD &&
+        colors.surface.luminance() > 0.5f
+    val barColor = if (lightGold) Color(0xFFF0E1CD) else colors.surfaceVariant
+    val normalColor = if (lightGold) Color(0xFF131B2E) else colors.onSurfaceVariant
+    val selectedColor = if (lightGold) Color(0xFF131B2E) else colors.primary
+    val selectedText = if (lightGold) Color(0xFFFFE8A3) else colors.onPrimary
+    val barItems = items.take(NavigationPresentation.MAX_BOTTOM_TABS)
+    Surface(
+        modifier = modifier.fillMaxWidth().padding(horizontal = if (preview) 0.dp else 8.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(24.dp),
+        color = barColor,
+        contentColor = normalColor,
+        shadowElevation = 4.dp
     ) {
-        androidx.compose.material3.Surface(
-            shape = RoundedCornerShape(50),
-            color = Color(0xFFDCC8B6), // Light beige from image
-            contentColor = Color(0xFF131B2E), // Dark color for icons
-            shadowElevation = 8.dp
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(4.dp)
+                .selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .padding(horizontal = 8.dp, vertical = 8.dp)
-                    .fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Show up to 4 items from the list
-                val barItems = items
-                
-                barItems.forEach { item ->
-                    val route = if (item.id == "bible_tab") "bible" else (item.systemRoute ?: "custom_tab/${item.id}")
-                    val isSelected = currentRoute == route
-                    
-                    val background = if (isSelected) Color(0xFF131B2E) else Color.Transparent
-                    val contentColor = if (isSelected) Color.White else Color(0xFF131B2E)
-                    
-                    androidx.compose.material3.Surface(
-                        color = background,
-                        contentColor = contentColor,
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable { onNavigate(route) }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = if (isSelected) 14.dp else 10.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                getIconFromName(if (isSelected) item.iconName else item.iconName.replace("Border", "")), // Simplified icon handling
-                                contentDescription = item.title,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            if (isSelected) {
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = item.title,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-                }
-                
-                // Menu Button
-                androidx.compose.material3.Surface(
-                    color = Color.Transparent,
-                    contentColor = Color(0xFF131B2E),
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { onMenuClick() }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            androidx.compose.material.icons.Icons.Default.Apps,
-                            contentDescription = "Menu",
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
+            barItems.forEach { item ->
+                val route = NavigationPresentation.route(item)
+                val isSelected = NavigationPresentation.section(currentRoute) == route
+                MicBottomItem(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    label = NavigationPresentation.bottomLabel(item),
+                    fullLabel = item.title,
+                    icon = micNavigationIcon(item),
+                    selected = isSelected,
+                    background = if (isSelected) selectedColor else Color.Transparent,
+                    foreground = if (isSelected) selectedText else normalColor,
+                    enabled = !preview,
+                    onClick = { onNavigate(route) }
+                )
             }
+            MicBottomItem(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                label = "Mais",
+                fullLabel = "Mais opções",
+                icon = Icons.Default.Apps,
+                selected = false,
+                background = Color.Transparent,
+                foreground = normalColor,
+                enabled = !preview,
+                onClick = onMenuClick
+            )
         }
+    }
+}
+
+@Composable
+private fun MicBottomItem(
+    modifier: Modifier,
+    label: String,
+    fullLabel: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    background: Color,
+    foreground: Color,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(background)
+            .selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = onClick)
+            .semantics { contentDescription = fullLabel }
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 2.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(icon, contentDescription = null, tint = foreground, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = foreground,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
     }
 }
