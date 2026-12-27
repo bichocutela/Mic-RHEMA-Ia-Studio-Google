@@ -25,6 +25,10 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.OndemandVideo
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -41,40 +45,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
-import java.time.DayOfWeek
-import java.time.LocalTime
 import java.time.LocalDateTime
-
-private val homeServiceDays = mapOf(
-    "Domingo" to DayOfWeek.SUNDAY,
-    "Segunda" to DayOfWeek.MONDAY,
-    "Segunda-feira" to DayOfWeek.MONDAY,
-    "Terça" to DayOfWeek.TUESDAY,
-    "Terça-feira" to DayOfWeek.TUESDAY,
-    "Quarta" to DayOfWeek.WEDNESDAY,
-    "Quarta-feira" to DayOfWeek.WEDNESDAY,
-    "Quinta" to DayOfWeek.THURSDAY,
-    "Quinta-feira" to DayOfWeek.THURSDAY,
-    "Sexta" to DayOfWeek.FRIDAY,
-    "Sexta-feira" to DayOfWeek.FRIDAY,
-    "Sábado" to DayOfWeek.SATURDAY
-)
-
-private data class ScheduledHomeService(
-    val service: ChurchService,
-    val time: LocalTime,
-    val nextOccurrence: LocalDateTime
-)
-
-private fun homeServiceTime(value: String): LocalTime = try {
-    val clean = value.replace("h", ":", ignoreCase = true).filter { it.isDigit() || it == ':' }
-    val parts = clean.split(":")
-    if (parts.size >= 2) LocalTime.of(parts[0].toInt(), parts[1].take(2).toInt()) else LocalTime.of(23, 59)
-} catch (_: Exception) {
-    LocalTime.of(23, 59)
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,9 +64,17 @@ fun HomeScreen(
     
     val currentMember = loggedInMemberState.value
     var selectedService by remember { mutableStateOf<ChurchService?>(null) }
+    var selectedOccurrenceDate by remember { mutableStateOf<LocalDate?>(null) }
     var selectedEventInfo by remember { mutableStateOf<String?>(null) }
     
-    val today = LocalDate.now()
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            now = LocalDateTime.now()
+        }
+    }
+    val today = now.toLocalDate()
     val validBanners = remember(carouselItemsState.toList(), today) {
         carouselItemsState.filter { banner ->
             if (banner.eventDate.isBlank()) return@filter true
@@ -110,8 +90,9 @@ fun HomeScreen(
     val bannerIds = remember(validBanners) { validBanners.map { it.id } }
     val bannerRotationMillis = adminAppSettingsState.value.bannerRotationSeconds.coerceIn(3L, 12L) * 1_000L
 
-    LaunchedEffect(bannerIds, bannerRotationMillis) {
-        if (validBanners.size > 1) {
+    var carouselPaused by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(bannerIds, bannerRotationMillis, carouselPaused) {
+        if (!carouselPaused && validBanners.size > 1) {
             while (true) {
                 delay(bannerRotationMillis)
                 if (scrollState.isScrollInProgress || bannerListState.isScrollInProgress) continue
@@ -122,27 +103,17 @@ fun HomeScreen(
         }
     }
 
-    val currentTime = java.time.LocalTime.now()
-    val currentMinute = currentTime.withSecond(0).withNano(0)
-    val currentDayOfWeek = today.dayOfWeek
-    val scheduledServices = remember(weeklyServicesState.toList(), today, currentMinute) {
-        weeklyServicesState.map { service ->
-            val serviceDay = homeServiceDays[service.day] ?: DayOfWeek.SUNDAY
-            val serviceTime = homeServiceTime(service.time)
-            var daysUntil = serviceDay.value - currentDayOfWeek.value
-            if (daysUntil < 0 || (daysUntil == 0 && serviceTime.isBefore(currentMinute))) {
-                daysUntil += 7
-            }
-            ScheduledHomeService(
-                service = service,
-                time = serviceTime,
-                nextOccurrence = today.plusDays(daysUntil.toLong()).atTime(serviceTime)
-            )
-        }
-            .sortedBy { it.nextOccurrence }
+    val currentMinute = now.withSecond(0).withNano(0)
+    val agenda = remember(weeklyServicesState.toList(), churchEventsState.toList(), currentMinute) {
+        HomePresentation.agenda(weeklyServicesState.toList(), churchEventsState.toList(), currentMinute)
     }
-    val validServices = remember(scheduledServices) { scheduledServices.take(3).map { it.service } }
-    
+    val latestTodayService = remember(weeklyServicesState.toList(), currentMinute) {
+        weeklyServicesState.filter { HomePresentation.weekday(it.day) == today.dayOfWeek }
+            .mapNotNull { service -> HomePresentation.time(service.time)?.let { service to it } }
+            .filter { (_, time) -> time < currentMinute.toLocalTime() }
+            .maxByOrNull { it.second }?.first
+    }
+
     val todayDevotional = remember(devotionalsState.toList(), today) {
         DevotionalDateUtils.todayOrLatest(devotionalsState.toList(), today)
     }
@@ -188,7 +159,7 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(scrollState)
-                .padding(bottom = 76.dp),
+                .padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
         Spacer(modifier = Modifier.height(10.dp))
@@ -227,7 +198,7 @@ fun HomeScreen(
                 Spacer(modifier = Modifier.width(12.dp))
                 Box(
                     modifier = Modifier
-                        .size(72.dp)
+                        .size(60.dp)
                         .clickable { onNavigate(Screen.Profile.route) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -242,59 +213,9 @@ fun HomeScreen(
             }
         }
         
-        val todayServices = remember(scheduledServices) {
-            scheduledServices.asSequence()
-                .filter { homeServiceDays[it.service.day] == currentDayOfWeek }
-                .map { it.service to it.time }
-                .sortedBy { it.second }
-                .toList()
-        }
-        
-        if (todayServices.isNotEmpty()) {
-            var targetServicePair = todayServices.find { it.second.isAfter(currentTime) || it.second == currentTime }
-            var isFuture = true
-            
-            if (targetServicePair == null) {
-                targetServicePair = todayServices.last()
-                isFuture = false
-            }
-            
-            val targetService = targetServicePair.first
-            
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .clickable { selectedService = targetService },
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.DateRange,
-                        contentDescription = "Culto de Hoje",
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(28.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = if (isFuture) "Hoje tem ${targetService.title}" else "Hoje teve ${targetService.title}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Text(
-                            text = "Às ${targetService.time}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                        )
-                    }
-                }
-            }
+        val live = liveStreamState.value
+        if (live.isLive && (live.videoId.isNotBlank() || live.url.isNotBlank())) {
+            LiveStreamHomeBanner(onOpen = onLiveOpen)
         }
 
         if (validBanners.isNotEmpty()) {
@@ -371,53 +292,32 @@ fun HomeScreen(
                 }
 
                 if (validBanners.size > 1) {
-                    Spacer(modifier = Modifier.height(8.dp))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
                         val currentItem = bannerListState.firstVisibleItemIndex.coerceIn(0, validBanners.lastIndex)
-                        validBanners.indices.forEach { index ->
-                            val selected = index == currentItem
-                            Box(
-                                modifier = Modifier
-                                    .padding(horizontal = 3.dp)
-                                    .size(width = if (selected) 20.dp else 7.dp, height = 7.dp)
-                                    .background(
-                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f),
-                                        CircleShape
-                                    )
-                                    .clickable {
-                                        coroutineScope.launch { bannerListState.animateScrollToItem(index) }
-                                    }
-                            )
+                        IconButton(onClick = {
+                            coroutineScope.launch {
+                                bannerListState.animateScrollToItem((currentItem - 1 + validBanners.size) % validBanners.size)
+                            }
+                        }) { Icon(Icons.Filled.ChevronLeft, "Banner anterior") }
+                        Text("${currentItem + 1} de ${validBanners.size}", style = MaterialTheme.typography.labelMedium)
+                        IconButton(onClick = {
+                            coroutineScope.launch { bannerListState.animateScrollToItem((currentItem + 1) % validBanners.size) }
+                        }) { Icon(Icons.Filled.ChevronRight, "Próximo banner") }
+                        IconButton(onClick = { carouselPaused = !carouselPaused }) {
+                            Icon(if (carouselPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                                if (carouselPaused) "Retomar rotação dos banners" else "Pausar rotação dos banners")
                         }
                     }
                 }
             }
         }
         
-        MoodCard(
-            savedMoodKey = savedMoodKey,
-            onSelectMood = { showMoodSelector = true },
-            onNavigate = onNavigate
-        )
+        HomeQuickActions(onNavigate = onNavigate)
 
-        val live = liveStreamState.value
-        if (live.isLive && (live.videoId.isNotBlank() || live.url.isNotBlank())) {
-            LiveStreamHomeBanner(onOpen = onLiveOpen)
-        }
-        
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            QuickActionItem(icon = Icons.Outlined.Book, label = "Bíblia", onClick = { onNavigate("bible") })
-            QuickActionItem(icon = PrayingHandsIcon, label = "Pedidos", onClick = { onNavigate(Screen.Prayer.route) })
-            QuickActionItem(icon = Icons.Outlined.DateRange, label = "Planos", onClick = { onNavigate(Screen.Plans.route) })
-            QuickActionItem(icon = Icons.Filled.People, label = "Membros", onClick = { onNavigate(Screen.Members.route) })
-        }
-        
         if (todayDevotional != null) {
             Card(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clickable { onNavigate(Screen.Devotionals.route + "?id=${todayDevotional.id}") },
@@ -426,7 +326,7 @@ fun HomeScreen(
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Devocional Diário", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        Text(HomePresentation.devotionalLabel(todayDevotional.date, today), modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Ler", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                             Icon(Icons.Filled.ChevronRight, contentDescription = "Ler", tint = MaterialTheme.colorScheme.primary)
@@ -435,13 +335,63 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(todayDevotional.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(3.dp))
-                    Text(todayDevotional.date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(DevotionalDateUtils.display(todayDevotional.date), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(todayDevotional.content, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
         
+        if (todayDevotional == null) {
+            OutlinedButton(
+                onClick = { onNavigate(Screen.Devotionals.route) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            ) { Text("Consultar devocionais") }
+        }
+
+        HomeSectionHeader("Próximos cultos e eventos", "Ver agenda") { onNavigate(Screen.Services.route) }
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val nextEntries = agenda.take(3)
+            if (nextEntries.isEmpty()) {
+                Text("Nenhum horário futuro confirmado. Consulte a programação da igreja.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            }
+            nextEntries.forEach { entry ->
+                val event = entry.event
+                val service = entry.service
+                val title = event?.title ?: service?.title.orEmpty()
+                val dateText = if (event != null) HomePresentation.eventPeriod(event)
+                    else HomePresentation.displayDate(entry.date)
+                val timeText = event?.time?.takeIf { it.isNotBlank() } ?: service?.time.orEmpty()
+                HomeAgendaCard(
+                    title = title,
+                    subtitle = dateText,
+                    detail = listOfNotNull(timeText.takeIf { it.isNotBlank() }, event?.location?.takeIf { it.isNotBlank() }).joinToString(" • "),
+                    highlighted = entry == nextEntries.firstOrNull(),
+                    onClick = {
+                        if (event != null) {
+                            onNavigate(if (event.id.isBlank()) Screen.Services.route else "${Screen.Services.route}?id=${Uri.encode(event.id)}")
+                        } else {
+                            selectedOccurrenceDate = entry.date
+                            selectedService = service
+                        }
+                    }
+                )
+            }
+            if (latestTodayService != null && agenda.none { it.date == today && it.service != null }) {
+                HomeAgendaCard(
+                    title = "Hoje: ${latestTodayService.title}",
+                    subtitle = "Horário já iniciado • ${latestTodayService.time}",
+                    detail = "",
+                    highlighted = false,
+                    onClick = { selectedOccurrenceDate = today; selectedService = latestTodayService }
+                )
+            }
+        }
+
+        MoodCard(savedMoodKey = savedMoodKey, onSelectMood = { showMoodSelector = true }, onNavigate = onNavigate)
+
         if (latestNews.isNotEmpty()) {
             HomeSectionHeader(title = "Notícias Bíblicas", action = "Ver todas", onAction = { onNavigate("news_list") })
             LazyRow(
@@ -466,37 +416,6 @@ fun HomeScreen(
                                 Text(news.category, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text("${news.book} ${news.chapter}:${news.verse} • ${BibleNewsEditorial.intensityLabel(news.intensity)}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        
-        if (validServices.isNotEmpty()) {
-            HomeSectionHeader(title = "Próximos Cultos", action = "Ver", onAction = { onNavigate(Screen.Services.route) })
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(validServices) { service ->
-                    Card(
-                        modifier = Modifier.width(190.dp).clickable { selectedService = service },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                    ) {
-                        Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(end = 10.dp)) {
-                                Text(service.dayShort, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                                val dayNum = "🗓"
-                                Text(dayNum, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            }
-                            Column {
-                                Text(service.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                                Text(service.time, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (service.date.isNotBlank()) {
-                                    Text(formatChurchServiceDate(service.date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
                             }
                         }
                     }
@@ -563,9 +482,9 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold
                     )
-                    if (service.date.isNotBlank()) {
-                        Text(formatChurchServiceDate(service.date), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    val displayedDate = selectedOccurrenceDate?.let(HomePresentation::displayDate)
+                        ?: service.date.takeIf { it.isNotBlank() }?.let(::formatChurchServiceDate)
+                    displayedDate?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     Text(
                         service.description.ifBlank { "A descrição deste culto ainda não foi cadastrada." },
                         style = MaterialTheme.typography.bodyLarge
@@ -711,13 +630,8 @@ fun HomeSectionHeader(title: String, action: String, onAction: () -> Unit) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(
-            action, 
-            style = MaterialTheme.typography.labelLarge, 
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.clickable { onAction() }
-        )
+        Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        TextButton(onClick = onAction) { Text(action) }
     }
 }
 
@@ -766,29 +680,71 @@ fun MediaCard(title: String, type: String, icon: ImageVector, cover: String, vid
     }
 }
 
+private data class HomeShortcut(val route: String, val label: String, val icon: ImageVector)
+
 @Composable
-fun QuickActionItem(icon: ImageVector, label: String, onClick: () -> Unit = {}) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.width(68.dp)
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.size(52.dp).clickable { onClick() }
-        ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+private fun HomeQuickActions(onNavigate: (String) -> Unit) {
+    val shortcuts = listOf(
+        HomeShortcut("bible", "Bíblia", Icons.Outlined.Book),
+        HomeShortcut(Screen.Prayer.route, "Oração", PrayingHandsIcon),
+        HomeShortcut(Screen.Plans.route, "Planos", Icons.Outlined.DateRange),
+        HomeShortcut(Screen.Members.route, "Membros", Icons.Filled.People)
+    ).filter { HomePresentation.quickVisible(appTabsState, it.route) }
+    if (shortcuts.isEmpty()) return
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+        val columns = if (maxWidth < 304.dp || fontScale > 1.15f) 2 else 4
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            shortcuts.chunked(columns).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    row.forEach { shortcut ->
+                        QuickActionItem(shortcut.icon, shortcut.label, Modifier.weight(1f)) { onNavigate(shortcut.route) }
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
             }
         }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+    }
+}
+
+@Composable
+fun QuickActionItem(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit = {}) {
+    Card(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 80.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(26.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun HomeAgendaCard(title: String, subtitle: String, detail: String, highlighted: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val foreground = if (highlighted) colors.onPrimaryContainer else colors.onSurface
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = if (highlighted) colors.primaryContainer else colors.surfaceVariant,
+            contentColor = foreground)
+    ) {
+        Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.DateRange, contentDescription = null, tint = foreground, modifier = Modifier.size(26.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = foreground)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = foreground)
+                if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodyMedium, color = foreground)
+            }
+            Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = foreground)
+        }
     }
 }
 
