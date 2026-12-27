@@ -439,6 +439,9 @@ fun ProfileScreen(
             }
 
             Spacer(modifier = Modifier.height(16.dp))
+            ProfileGroupHeading("Favoritos", "Seus versículos e devocionais salvos.")
+            MemberCentralFavorites()
+            Spacer(modifier = Modifier.height(16.dp))
             ProfileGroupHeading("Sessão", "Gerencie seu acesso neste aparelho.")
             OutlinedButton(
                 onClick = { showLogoutDialog = true },

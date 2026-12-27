@@ -35,7 +35,7 @@ enum class AdminSection {
     DASHBOARD,
     DEVOTIONALS, NEWS, MEDIA, PLANS, IBR, DISCIPULADO,
     SERVICES, BANNERS, LIVE, DONATIONS, PRAYERS,
-    MEMBERS, PROFILES, TEAM,
+    MEMBERS, MEMBER_CENTRAL, PROFILES, TEAM,
     TABS, SETTINGS, ABOUT
 }
 
@@ -235,6 +235,7 @@ fun AdminDashboard(
         item { AdminCategoryTitle("MEMBROS", membersExpanded) { membersExpanded = !membersExpanded; adminUiPrefs.edit().putBoolean("category_members", membersExpanded).apply() } }
         if (membersExpanded) {
             item { AdminMenuItem("Membros", "Aprovações e permissões", Icons.Default.People, { onNavigate(AdminSection.MEMBERS) }) }
+            item { AdminMenuItem("Central de Membros", "Publicações reservadas e liberação pastoral", Icons.Default.Article, { onNavigate(AdminSection.MEMBER_CENTRAL) }) }
             item { AdminMenuItem("Perfis dos Membros", "Dados e informações dos usuários", Icons.Default.AccountBox, { onNavigate(AdminSection.PROFILES) }) }
             item { AdminMenuItem("Loja XP", "Recompensas, estoque e itens da Jornada", Icons.Default.CardGiftcard, { xpShopTab = 0 }) }
             item { AdminMenuItem("Resgates XP", "Consultar solicitações e entregas", Icons.Default.ReceiptLong, { xpShopTab = 1 }) }
