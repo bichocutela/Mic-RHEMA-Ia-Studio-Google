@@ -184,7 +184,6 @@ fun SettingsScreen(onNavigateProfile: () -> Unit = {}) {
                         max = 4f,
                         steps = 3
                     ) { updateSettings(settings.copy(fontSizeIndex = it.toInt().coerceIn(0, 4))) }
-                    DisplayRefreshInformation()
                 }
             }
 
