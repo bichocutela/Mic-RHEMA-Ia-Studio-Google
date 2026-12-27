@@ -31,9 +31,9 @@ private fun startOfXpDate(value: String): String = value.trim().takeIf { it.isNo
 private fun endOfXpDate(value: String): String = value.trim().takeIf { it.isNotBlank() }?.let { "${it}T23:59:59-03:00" }.orEmpty()
 
 @Composable
-fun AdminXpShopScreen() {
+fun AdminXpShopScreen(initialTab: Int = 0) {
     val scope = rememberCoroutineScope()
-    var selectedTab by remember { mutableStateOf(0) }
+    var selectedTab by remember(initialTab) { mutableStateOf(initialTab.coerceIn(0, 1)) }
     var catalog by remember { mutableStateOf<List<AdminXpShopItem>>(emptyList()) }
     var redemptions by remember { mutableStateOf<List<AdminXpRedemption>>(emptyList()) }
     var redemptionFilter by remember { mutableStateOf("todos") }

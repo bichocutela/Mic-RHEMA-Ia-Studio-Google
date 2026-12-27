@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.firestore
 
@@ -653,27 +654,39 @@ fun EditSettingsSection() {
         Spacer(Modifier.height(16.dp))
         val scope = rememberCoroutineScope()
         var syncing by remember { mutableStateOf(false) }
-        
+        var syncResult by remember { mutableStateOf<String?>(null) }
+
         Button(
             onClick = {
-                scope.launch {
+                if (!syncing) {
                     syncing = true
-                    try {
-                        Firebase.firestore.collection("settings").document("sync_trigger").set(mapOf("timestamp" to System.currentTimeMillis()))
+                    syncResult = null
+                    scope.launch {
+                        try {
+                        Firebase.firestore.collection("settings").document("sync_trigger").set(mapOf("timestamp" to System.currentTimeMillis())).await()
                         forceRefreshData()
+                        syncResult = "Sincronização concluída."
                         android.widget.Toast.makeText(context, "Sincronização forçada com sucesso!", android.widget.Toast.LENGTH_SHORT).show()
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
                     } catch (e: Exception) {
+                        syncResult = "Não foi possível sincronizar. Tente novamente."
                         android.widget.Toast.makeText(context, "Erro ao sincronizar", android.widget.Toast.LENGTH_SHORT).show()
+                    } finally {
+                        syncing = false
                     }
-                    syncing = false
+                    }
                 }
             },
+            enabled = !syncing,
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
         ) {
-            Icon(if (syncing) Icons.Default.Refresh else Icons.Default.Refresh, contentDescription = "Sincronizar") // Replace later with appropriate icon
+            if (syncing) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+            else Icon(Icons.Default.Refresh, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text(if (syncing) "Sincronizando..." else "Sincronizar Banco de Dados")
         }
+        syncResult?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 

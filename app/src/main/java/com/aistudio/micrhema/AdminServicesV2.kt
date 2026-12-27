@@ -32,6 +32,8 @@ fun EditServicesSectionV2() {
     var editingEvent by remember { mutableStateOf<ChurchEventModel?>(null) }
     var showServiceDialog by remember { mutableStateOf(false) }
     var showEventDialog by remember { mutableStateOf(false) }
+    var pendingServiceDelete by remember { mutableStateOf<ChurchService?>(null) }
+    var pendingEventDelete by remember { mutableStateOf<ChurchEventModel?>(null) }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text("Cultos e Eventos", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -57,7 +59,7 @@ fun EditServicesSectionV2() {
                         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) { Text(service.title, fontWeight = FontWeight.Bold); Text("${service.day} • ${service.time}", style = MaterialTheme.typography.bodySmall); if (service.description.isNotBlank()) Text(service.description, style = MaterialTheme.typography.bodySmall, maxLines = 2) }
                             IconButton(onClick = { editingService = service; showServiceDialog = true }) { Icon(Icons.Default.Edit, "Editar") }
-                            IconButton(onClick = { removeChurchService(service) }) { Icon(Icons.Default.Delete, "Excluir", tint = MaterialTheme.colorScheme.error) }
+                            IconButton(onClick = { pendingServiceDelete = service }) { Icon(Icons.Default.Delete, "Excluir", tint = MaterialTheme.colorScheme.error) }
                         }
                     }
                 }
@@ -79,7 +81,7 @@ fun EditServicesSectionV2() {
                                 Column(Modifier.weight(1f)) { Text(event.title, fontWeight = FontWeight.Bold); Text(eventPeriodLabel(event), style = MaterialTheme.typography.bodySmall); Text(if (event.isPublished) "Publicado" else "Oculto", style = MaterialTheme.typography.labelSmall) }
                                 Switch(checked = event.isPublished, onCheckedChange = { saveChurchEvent(event.copy(isPublished = it)) })
                                 IconButton(onClick = { editingEvent = event; showEventDialog = true }) { Icon(Icons.Default.Edit, "Editar") }
-                                IconButton(onClick = { removeChurchEvent(event) }) { Icon(Icons.Default.Delete, "Excluir", tint = MaterialTheme.colorScheme.error) }
+                                IconButton(onClick = { pendingEventDelete = event }) { Icon(Icons.Default.Delete, "Excluir", tint = MaterialTheme.colorScheme.error) }
                             }
                         }
                     }
@@ -88,6 +90,32 @@ fun EditServicesSectionV2() {
         }
     }
 
+    pendingServiceDelete?.let { service ->
+        AlertDialog(
+            onDismissRequest = { pendingServiceDelete = null },
+            title = { Text("Excluir culto fixo?") },
+            text = { Text("“${service.title}” será removido da programação semanal.") },
+            confirmButton = {
+                TextButton(onClick = { removeChurchService(service); pendingServiceDelete = null }) {
+                    Text("Excluir", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { pendingServiceDelete = null }) { Text("Cancelar") } }
+        )
+    }
+    pendingEventDelete?.let { event ->
+        AlertDialog(
+            onDismissRequest = { pendingEventDelete = null },
+            title = { Text("Excluir evento?") },
+            text = { Text("“${event.title}” será removido. Para apenas ocultar, use a opção de publicação.") },
+            confirmButton = {
+                TextButton(onClick = { removeChurchEvent(event); pendingEventDelete = null }) {
+                    Text("Excluir", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { pendingEventDelete = null }) { Text("Cancelar") } }
+        )
+    }
     if (showServiceDialog) FixedServiceDialog(item = editingService, onDismiss = { showServiceDialog = false }, onSave = { addChurchService(it); showServiceDialog = false })
     if (showEventDialog) ChurchEventAdminDialog(item = editingEvent, onDismiss = { showEventDialog = false }, onSave = { saveChurchEvent(it); showEventDialog = false })
 }
