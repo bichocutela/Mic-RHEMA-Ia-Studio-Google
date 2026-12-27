@@ -202,14 +202,14 @@ object BibleJourneyProgressTracker {
             .filter { it.completed && it.mission.id !in alreadyAwarded }
             .forEach { item ->
                 QuizAuthorityClient.claimMission(context, member, item.mission) { result ->
-                    if (result.confirmed) markMissionConfirmed(context, item.mission.id)
+                    if (result.confirmed) markMissionConfirmed(context, member.id, item.mission.id)
                 }
             }
         return member
     }
 
-    private fun markMissionConfirmed(context: Context, missionId: String) {
-        val latest = loggedInMemberState.value ?: return
+    private fun markMissionConfirmed(context: Context, memberId: String, missionId: String) {
+        val latest = loggedInMemberState.value?.takeIf { it.id == memberId } ?: return
         val current = latest.ids(BadgeActivityKeys.JOURNEY_MISSIONS).toMutableSet()
         if (!current.add(missionId)) return
         val activities = latest.badgeActivityIds.toMutableMap()

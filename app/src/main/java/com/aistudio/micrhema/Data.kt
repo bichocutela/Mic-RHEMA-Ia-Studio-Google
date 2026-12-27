@@ -1241,13 +1241,32 @@ fun syncIbrProgressToFirestore(progress: IbrProgress) {
         .addOnFailureListener { e -> e.printStackTrace() }
 }
 
+private var ibrProgressListener: com.google.firebase.firestore.ListenerRegistration? = null
+private var ibrProgressOwner: String? = null
+private var ibrProgressGeneration = 0L
+
 fun loadIbrProgressFromFirestore() {
-    val userId = loggedInMemberState.value?.id ?: return
+    val userId = loggedInMemberState.value?.id?.takeIf { it.isNotBlank() }
+    if (userId == ibrProgressOwner && ibrProgressListener != null) return
+    ibrProgressListener?.remove()
+    ibrProgressListener = null
+    val generation = ++ibrProgressGeneration
+    if (userId != ibrProgressOwner || userId == null) ibrProgressState.clear()
+    ibrProgressOwner = userId
+    if (userId == null) return
+
     val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
-    db.collection("users").document(userId).collection("ibrProgress")
-        .addSnapshotListener { snapshot, e ->
-            if (e != null || snapshot == null) return@addSnapshotListener
-            val list = snapshot.documents.mapNotNull { try { it.toObject(IbrProgress::class.java) } catch(ex: Exception) { null } }
+    ibrProgressListener = db.collection("users").document(userId).collection("ibrProgress")
+        .addSnapshotListener { snapshot, error ->
+            if (generation != ibrProgressGeneration || loggedInMemberState.value?.id != userId) return@addSnapshotListener
+            if (error != null) {
+                // Allow a later explicit/member refresh to retry the same listener.
+                ibrProgressListener?.remove()
+                ibrProgressListener = null
+                return@addSnapshotListener
+            }
+            if (snapshot == null) return@addSnapshotListener
+            val list = snapshot.documents.mapNotNull { runCatching { it.toObject(IbrProgress::class.java) }.getOrNull() }
             ibrProgressState.replaceContentsIfChanged(list)
         }
 }

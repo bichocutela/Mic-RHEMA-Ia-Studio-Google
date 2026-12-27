@@ -1,6 +1,8 @@
 package com.aistudio.micrhema
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,7 +28,7 @@ fun ServicesScreen(initialServiceId: String? = null) {
     var isRefreshing by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
 
-    val today = remember { LocalDate.now() }
+    val today = LocalDate.now()
     val publicEvents = churchEventsState
         .filter { event ->
             if (!event.isPublished) return@filter false
@@ -39,7 +41,7 @@ fun ServicesScreen(initialServiceId: String? = null) {
     LaunchedEffect(initialServiceId, weeklyServicesState.toList(), churchEventsState.toList()) {
         if (!initialServiceId.isNullOrBlank() && !notificationOpened) {
             selectedService = weeklyServicesState.find { it.id == initialServiceId }
-            selectedEvent = churchEventsState.find { it.id == initialServiceId && it.isPublished }
+            selectedEvent = if (selectedService == null) churchEventsState.find { it.id == initialServiceId && it.isPublished } else null
             notificationOpened = selectedService != null || selectedEvent != null
         }
     }
@@ -75,7 +77,7 @@ fun ServicesScreen(initialServiceId: String? = null) {
                     item { EmptyServicesCard("A programação fixa ainda não foi cadastrada.") }
                 } else {
                     items(weeklyServicesState, key = { it.id.ifBlank { "${it.day}-${it.time}-${it.title}" } }) { service ->
-                        FixedServiceCard(service) { selectedService = service }
+                        FixedServiceCard(service) { notificationOpened = true; selectedEvent = null; selectedService = service }
                     }
                 }
                 item {
@@ -86,7 +88,7 @@ fun ServicesScreen(initialServiceId: String? = null) {
                     item { EmptyServicesCard("Nenhum evento especial publicado no momento.") }
                 } else {
                     items(publicEvents, key = { it.id.ifBlank { "${it.startDate}-${it.title}" } }) { event ->
-                        EventCard(event) { selectedEvent = event }
+                        EventCard(event) { notificationOpened = true; selectedService = null; selectedEvent = event }
                     }
                 }
             }
@@ -98,7 +100,7 @@ fun ServicesScreen(initialServiceId: String? = null) {
             onDismissRequest = { selectedService = null },
             title = { Text(service.title) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("${service.day} às ${service.time}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                     Text(service.description.ifBlank { "A descrição deste culto ainda não foi cadastrada." }, style = MaterialTheme.typography.bodyLarge)
                 }
@@ -112,7 +114,7 @@ fun ServicesScreen(initialServiceId: String? = null) {
             onDismissRequest = { selectedEvent = null },
             title = { Text(event.title) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(formatChurchEventPeriod(event), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                     if (event.time.isNotBlank()) Text("Horário: ${event.time}")
                     if (event.location.isNotBlank()) Text("Local: ${event.location}")

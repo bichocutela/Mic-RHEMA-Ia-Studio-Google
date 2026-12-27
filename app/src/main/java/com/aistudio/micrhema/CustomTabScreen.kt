@@ -3,6 +3,7 @@ package com.aistudio.micrhema
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -23,13 +24,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.util.UUID
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.tasks.await
 
 @Composable
 fun CustomTabScreen(tabId: String?) {
     val context = LocalContext.current
     val tab = appTabsState.find { it.id == tabId }
     val isAdmin = loggedInMemberState.value?.isAdmin == true
-    var showAddDialog by remember { mutableStateOf(false) }
+    var showAddDialog by remember(tabId) { mutableStateOf(false) }
+    var deleteCandidate by remember(tabId) { mutableStateOf<CustomTabContent?>(null) }
+    var saving by remember(tabId) { mutableStateOf(false) }
+    var saveError by remember(tabId) { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
 
     if (tab == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -45,10 +53,41 @@ fun CustomTabScreen(tabId: String?) {
         return
     }
 
+    fun updateContents(contents: List<CustomTabContent>, onSuccess: () -> Unit) {
+        if (!isAdmin || saving) return
+        saving = true
+        saveError = ""
+        scope.launch {
+            try {
+                val current = appTabsState.find { it.id == tab.id } ?: error("Aba não encontrada.")
+                if (BuildConfig.FIREBASE_PROJECT_ID.isNotEmpty()) {
+                    com.google.firebase.firestore.FirebaseFirestore.getInstance().collection("app_tabs")
+                        .document(current.id).update("customContents", contents).await()
+                }
+                val index = appTabsState.indexOfFirst { it.id == current.id }
+                if (index >= 0) appTabsState[index] = appTabsState[index].copy(customContents = contents)
+                onSuccess()
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) { saveError = error.message ?: "Não foi possível salvar as alterações." }
+            finally { saving = false }
+        }
+    }
+    deleteCandidate?.takeIf { isAdmin }?.let { candidate ->
+        AlertDialog(
+            onDismissRequest = { if (!saving) deleteCandidate = null },
+            title = { Text("Remover conteúdo?") },
+            text = { Column { Text(candidate.title); if (saveError.isNotBlank()) Text(saveError, color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(enabled = !saving, onClick = { deleteCandidate = null }) { Text("Cancelar") } },
+            confirmButton = { Button(enabled = !saving, onClick = {
+                val current = appTabsState.find { it.id == tab.id } ?: return@Button
+                updateContents(current.customContents.filterNot { it.id == candidate.id }) { deleteCandidate = null }
+            }) { Text(if (saving) "Removendo…" else "Remover") } }
+        )
+    }
     Scaffold(
         floatingActionButton = {
             if (isAdmin) {
-                FloatingActionButton(onClick = { showAddDialog = true }) {
+                FloatingActionButton(onClick = { saveError = ""; showAddDialog = true }) {
                     Icon(Icons.Default.Add, contentDescription = "Adicionar Conteúdo")
                 }
             }
@@ -64,7 +103,7 @@ fun CustomTabScreen(tabId: String?) {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(tab.customContents) { content ->
                         Card(
-                            modifier = Modifier.fillMaxWidth().clickable {
+                            modifier = Modifier.fillMaxWidth().clickable(enabled = content.fileUrl.isNotBlank()) {
                                 if (content.fileUrl.isNotEmpty()) {
                                     try {
                                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(content.fileUrl))
@@ -99,12 +138,8 @@ fun CustomTabScreen(tabId: String?) {
                                 }
                                 if (isAdmin) {
                                     IconButton(onClick = {
-                                        val updatedTab = tab.copy(customContents = tab.customContents.filter { it.id != content.id })
-                                        val idx = appTabsState.indexOfFirst { it.id == tab.id }
-                                        if (idx != -1) {
-                                            appTabsState[idx] = updatedTab
-                                            addAppTab(updatedTab)
-                                        }
+                                        saveError = ""
+                                        deleteCandidate = content
                                     }) {
                                         Icon(Icons.Default.Delete, contentDescription = "Remover", tint = MaterialTheme.colorScheme.error)
                                     }
@@ -117,14 +152,14 @@ fun CustomTabScreen(tabId: String?) {
         }
     }
 
-    if (showAddDialog) {
+    if (showAddDialog && isAdmin) {
         var title by remember { mutableStateOf("") }
         var subtitle by remember { mutableStateOf("") }
         var fileUrl by remember { mutableStateOf("") }
         var selectedType by remember { mutableStateOf("PDF") }
         
         AlertDialog(
-            onDismissRequest = { showAddDialog = false },
+            onDismissRequest = { if (!saving) showAddDialog = false },
             title = { Text("Adicionar Conteúdo") },
             text = {
                 Column(modifier = Modifier.imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -142,12 +177,12 @@ fun CustomTabScreen(tabId: String?) {
                     )
                     
                     Text("Tipo de Arquivo", style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("PDF", "VIDEO", "PHOTO", "MUSIC").forEach { type ->
                             FilterChip(
                                 selected = selectedType == type,
                                 onClick = { selectedType = type },
-                                label = { Text(type) }
+                                label = { Text(when (type) { "VIDEO" -> "Vídeo"; "PHOTO" -> "Foto"; "MUSIC" -> "Áudio"; else -> type }) }
                             )
                         }
                     }
@@ -166,6 +201,7 @@ fun CustomTabScreen(tabId: String?) {
                         label = "Upload de Arquivo",
                         mimeType = mimeType
                     )
+                    if (saveError.isNotBlank()) Text(saveError, color = MaterialTheme.colorScheme.error)
                 }
             },
             confirmButton = {
@@ -178,21 +214,16 @@ fun CustomTabScreen(tabId: String?) {
                             fileUrl = fileUrl,
                             type = selectedType
                         )
-                        val updatedTab = tab.copy(customContents = tab.customContents + newContent)
-                        val idx = appTabsState.indexOfFirst { it.id == tab.id }
-                        if (idx != -1) {
-                            appTabsState[idx] = updatedTab
-                            addAppTab(updatedTab)
-                        }
-                        showAddDialog = false
+                        val current = appTabsState.find { it.id == tab.id } ?: return@Button
+                        updateContents(current.customContents + newContent) { showAddDialog = false }
                     },
-                    enabled = title.isNotBlank() && fileUrl.isNotBlank()
+                    enabled = !saving && title.isNotBlank() && fileUrl.isNotBlank()
                 ) {
-                    Text("Salvar")
+                    Text(if (saving) "Salvando…" else "Salvar")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) {
+                TextButton(enabled = !saving, onClick = { showAddDialog = false }) {
                     Text("Cancelar")
                 }
             }

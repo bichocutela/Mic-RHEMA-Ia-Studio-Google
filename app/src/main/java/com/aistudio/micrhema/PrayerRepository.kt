@@ -21,6 +21,9 @@ val prayerAdminSyncErrorState = mutableStateOf("")
 
 object PrayerRepository {
     private var userListener: ListenerRegistration? = null
+    private var userListenerGeneration = 0L
+    private var userHistoryOwner: String? = null
+    private var userHistoryMemberId: String? = null
     private var adminListener: ListenerRegistration? = null
 
     private fun formatDate(timestamp: Long = System.currentTimeMillis()): String =
@@ -68,7 +71,13 @@ object PrayerRepository {
             documentId = item.id
         )
 
-        if (userPrayerRequestsState.none { it.id == item.id }) userPrayerRequestsState.add(0, item)
+        if (FirebaseAuth.getInstance().currentUser?.uid == firebaseUser.uid &&
+            loggedInMemberState.value?.id == member?.id && userPrayerRequestsState.none { it.id == item.id }) {
+            if (userHistoryOwner != firebaseUser.uid || userHistoryMemberId != member?.id) userPrayerRequestsState.clear()
+            userHistoryOwner = firebaseUser.uid
+            userHistoryMemberId = member?.id
+            userPrayerRequestsState.add(0, item)
+        }
         XpActivityBridge.prayer(context, item.id)
         return item
     }
@@ -77,12 +86,25 @@ object PrayerRepository {
         userListener?.remove()
         userListener = null
         prayerUserSyncErrorState.value = ""
+        val generation = ++userListenerGeneration
+        val auth = FirebaseAuth.getInstance()
+        val currentUid = auth.currentUser?.uid
+        val memberId = loggedInMemberState.value?.id
+        if (currentUid == null || userHistoryOwner != currentUid || userHistoryMemberId != memberId) {
+            userPrayerRequestsState.clear()
+            userHistoryOwner = currentUid
+            userHistoryMemberId = memberId
+        }
 
-        val attach: (FirebaseUser) -> Unit = { user ->
+        val attach: (FirebaseUser) -> Unit = attach@{ user ->
+            if (generation != userListenerGeneration || auth.currentUser?.uid != user.uid || loggedInMemberState.value?.id != memberId) return@attach
+            if (userHistoryOwner != user.uid) userPrayerRequestsState.clear()
+            userHistoryOwner = user.uid
             userListener = FirebaseFirestore.getInstance()
                 .collection("prayer_requests")
                 .whereEqualTo("requesterUid", user.uid)
                 .addSnapshotListener { snapshot, error ->
+                    if (generation != userListenerGeneration || auth.currentUser?.uid != user.uid || loggedInMemberState.value?.id != memberId) return@addSnapshotListener
                     if (error != null) {
                         prayerUserSyncErrorState.value = error.localizedMessage ?: "Não foi possível atualizar seu histórico agora."
                         Log.w("PrayerRepository", "Falha no histórico do usuário", error)
@@ -100,19 +122,21 @@ object PrayerRepository {
                 }
         }
 
-        val auth = FirebaseAuth.getInstance()
         auth.currentUser?.let(attach) ?: auth.signInAnonymously()
             .addOnSuccessListener { result ->
+                if (generation != userListenerGeneration) return@addOnSuccessListener
                 result.user?.let(attach)
                     ?: run { prayerUserSyncErrorState.value = "Não foi possível identificar este aparelho." }
             }
             .addOnFailureListener { error ->
+                if (generation != userListenerGeneration) return@addOnFailureListener
                 prayerUserSyncErrorState.value = error.localizedMessage ?: "Não foi possível sincronizar seus pedidos."
                 Log.w("PrayerRepository", "Falha ao preparar sessão anônima", error)
             }
     }
 
     fun stopUserListener() {
+        userListenerGeneration++
         userListener?.remove()
         userListener = null
     }

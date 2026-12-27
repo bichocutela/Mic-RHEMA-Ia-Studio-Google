@@ -301,8 +301,7 @@ fun ContentScreen(initialType: String? = null, initialId: String? = null) {
             onRefresh = {
                 isRefreshing = true
                 coroutineScope.launch {
-                    forceRefreshData()
-                    isRefreshing = false
+                    try { forceRefreshData() } finally { isRefreshing = false }
                 }
             },
             modifier = Modifier.weight(1f).fillMaxWidth()

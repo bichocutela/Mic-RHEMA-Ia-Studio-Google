@@ -43,13 +43,19 @@ import coil.request.ImageRequest
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.firestore
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.tasks.await
 import java.util.UUID
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TeamScreen() {
     var selectedCategory by remember { mutableStateOf("Todos") }
-    val categories = listOf("Todos", "Pastoral", "Louvor", "Secretaria", "Infantil", "Missões")
+    val categories = teamCategoryLabels(teamMembersState.map { it.category })
+    LaunchedEffect(categories) {
+        if (categories.none { it.equals(selectedCategory, ignoreCase = true) }) selectedCategory = "Todos"
+    }
+    val canEdit = adminAuthenticatedState.value || loggedInMemberState.value?.isAdmin == true
     
     var editingMember by remember { mutableStateOf<TeamMember?>(null) }
     val coroutineScope = rememberCoroutineScope()
@@ -59,25 +65,13 @@ fun TeamScreen() {
         isVisible = true
     }
 
-    if (editingMember != null) {
+    if (editingMember != null && canEdit) {
         TeamMemberDialog(
             member = editingMember,
             onDismiss = { editingMember = null },
             onSave = { newMember ->
-                if (com.aistudio.micrhema.BuildConfig.FIREBASE_PROJECT_ID.isNotEmpty()) {
-                    coroutineScope.launch {
-                        try {
-                            Firebase.firestore.collection("equipe").document(newMember.id).set(newMember)
-                        } catch (e: Exception) {
-                            android.util.Log.e("TeamScreen", "Error saving", e)
-                        } finally {
-                            editingMember = null
-                        }
-                    }
-                } else {
-                    val idx = teamMembersState.indexOfFirst { it.id == newMember.id }
-                    editingMember = null
-                }
+                saveTeamMember(newMember)
+                editingMember = null
             }
         )
     }
@@ -122,7 +116,7 @@ fun TeamScreen() {
             ) {
                 categories.forEach { category ->
                     FilterChip(
-                        selected = selectedCategory == category,
+                        selected = selectedCategory.equals(category, ignoreCase = true),
                         onClick = { selectedCategory = category },
                         label = { Text(category) }
                     )
@@ -134,21 +128,22 @@ fun TeamScreen() {
                 enter = fadeIn(tween(600)) + androidx.compose.animation.slideInVertically(initialOffsetY = { it / 8 }, animationSpec = tween(600)),
                 modifier = Modifier.fillMaxSize()
             ) {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
+                val filteredMembers = teamMembersState.filter {
+                    matchesTeamCategory(it.category, selectedCategory)
+                }.sortedBy { it.order }
+                if (filteredMembers.isEmpty()) Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                    Text("Nenhuma pessoa cadastrada nesta categoria.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                } else LazyVerticalGrid(
+                    columns = GridCells.Adaptive(140.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 64.dp)
                 ) {
-                    val filteredMembers = teamMembersState.filter {
-                        selectedCategory == "Todos" || it.category.equals(selectedCategory, ignoreCase = true)
-                    }.sortedBy { it.order }
-
                     items(filteredMembers, key = { it.id }) { member ->
                         TeamMemberCard(
                             member = member,
                             modifier = Modifier.animateItem(tween(300)),
-                            onEditClick = { editingMember = member }
+                            onEditClick = { if (canEdit) editingMember = member }
                         )
                     }
                 }
@@ -169,29 +164,40 @@ fun EditTeamSection() {
         isVisible = true
     }
 
+    var deleteCandidate by remember { mutableStateOf<TeamMember?>(null) }
+    var deleting by remember { mutableStateOf(false) }
+    var deleteError by remember { mutableStateOf("") }
     if (showAddDialog || editingMember != null) {
         TeamMemberDialog(
             member = editingMember,
-            onDismiss = {
+            onDismiss = { showAddDialog = false; editingMember = null },
+            onSave = { newMember ->
+                saveTeamMember(newMember)
                 showAddDialog = false
                 editingMember = null
-            },
-            onSave = { newMember ->
-                if (com.aistudio.micrhema.BuildConfig.FIREBASE_PROJECT_ID.isNotEmpty()) {
+            }
+        )
+    }
+    deleteCandidate?.let { candidate ->
+        AlertDialog(
+            onDismissRequest = { if (!deleting) deleteCandidate = null },
+            title = { Text("Excluir membro da equipe?") },
+            text = { Column { Text(candidate.name); if (deleteError.isNotBlank()) Text(deleteError, color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(enabled = !deleting, onClick = { deleteCandidate = null }) { Text("Cancelar") } },
+            confirmButton = {
+                Button(enabled = !deleting, onClick = {
+                    deleting = true
+                    deleteError = ""
                     coroutineScope.launch {
                         try {
-                            Firebase.firestore.collection("equipe").document(newMember.id).set(newMember)
-                        } catch (e: Exception) {
-                            android.util.Log.e("TeamAdmin", "Error saving", e)
-                        } finally {
-                            showAddDialog = false
-                            editingMember = null
-                        }
+                            check(BuildConfig.FIREBASE_PROJECT_ID.isNotEmpty()) { "O serviço da equipe está indisponível." }
+                            Firebase.firestore.collection("equipe").document(candidate.id).delete().await()
+                            deleteCandidate = null
+                        } catch (cancelled: CancellationException) { throw cancelled }
+                        catch (error: Exception) { deleteError = error.message ?: "Não foi possível excluir o membro." }
+                        finally { deleting = false }
                     }
-                } else {
-                    showAddDialog = false
-                    editingMember = null
-                }
+                }) { Text(if (deleting) "Excluindo…" else "Excluir") }
             }
         )
     }
@@ -235,11 +241,7 @@ fun EditTeamSection() {
                         IconButton(onClick = { editingMember = member }) {
                             Icon(Icons.Default.Edit, contentDescription = "Editar")
                         }
-                        IconButton(onClick = {
-                            if (com.aistudio.micrhema.BuildConfig.FIREBASE_PROJECT_ID.isNotEmpty()) {
-                                Firebase.firestore.collection("equipe").document(member.id).delete()
-                            }
-                        }) {
+                        IconButton(onClick = { deleteError = ""; deleteCandidate = member }) {
                             Icon(Icons.Default.Delete, contentDescription = "Excluir", tint = MaterialTheme.colorScheme.error)
                         }
                     }
@@ -251,25 +253,10 @@ fun EditTeamSection() {
 
 @Composable
 fun TeamMemberCard(member: TeamMember, modifier: Modifier = Modifier, onEditClick: () -> Unit = {}) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isHovered by interactionSource.collectIsHoveredAsState()
-    val isPressed by interactionSource.collectIsPressedAsState()
-    
-    val scale by androidx.compose.animation.core.animateFloatAsState(if (isHovered || isPressed) 1.05f else 1f)
-    val elevation by androidx.compose.animation.core.animateDpAsState(if (isHovered || isPressed) 8.dp else 2.dp)
-
+    // Public member cards have no tap action; avoid announcing a dead button.
     Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple()
-            ) { },
-        elevation = CardDefaults.cardElevation(defaultElevation = elevation),
+        modifier = modifier.fillMaxWidth(),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
@@ -311,8 +298,8 @@ fun TeamMemberCard(member: TeamMember, modifier: Modifier = Modifier, onEditClic
                     )
                 }
             }
-            val isAdminLogged = remember { mutableStateOf(com.aistudio.micrhema.BuildConfig.FIREBASE_PROJECT_ID.isNotEmpty() && try { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser != null } catch(e: Exception) { false }) }
-            if (isAdminLogged.value) {
+            val isAdminLogged = adminAuthenticatedState.value || loggedInMemberState.value?.isAdmin == true
+            if (isAdminLogged) {
                 IconButton(
                     onClick = onEditClick,
                     modifier = Modifier.align(Alignment.TopEnd)
@@ -328,7 +315,7 @@ fun TeamMemberCard(member: TeamMember, modifier: Modifier = Modifier, onEditClic
 fun TeamMemberDialog(
     member: TeamMember?,
     onDismiss: () -> Unit,
-    onSave: (TeamMember) -> Unit
+    onSave: suspend (TeamMember) -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var name by remember(member) { mutableStateOf(member?.name ?: "") }
@@ -337,6 +324,7 @@ fun TeamMemberDialog(
     var imageUrl by remember(member) { mutableStateOf(member?.imageUrl ?: "") }
     var orderText by remember(member) { mutableStateOf(member?.order?.toString() ?: teamMembersState.size.toString()) }
     var isLoading by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf("") }
     var isUploading by remember { mutableStateOf(false) }
     var uploadProgress by remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
@@ -364,7 +352,7 @@ fun TeamMemberDialog(
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isLoading && !isUploading) onDismiss() },
         title = { Text(if (member != null) "Editar Membro" else "Novo Membro") },
         text = {
             Column(modifier = Modifier.imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -407,30 +395,45 @@ fun TeamMemberDialog(
                 OutlinedTextField(
                     value = orderText,
                     onValueChange = { orderText = it },
+                    isError = orderText.toIntOrNull() == null || (orderText.toIntOrNull() ?: 0) < 0,
                     label = { Text("Ordem (Número)") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
+                if (saveError.isNotBlank()) Text(saveError, color = MaterialTheme.colorScheme.error)
             }
         },
         confirmButton = {
             Button(
-                enabled = name.isNotBlank() && !isLoading && !isUploading,
+                enabled = name.isNotBlank() && (orderText.toIntOrNull() ?: -1) >= 0 && !isLoading && !isUploading,
                 onClick = {
                     isLoading = true
+                    saveError = ""
                     val order = orderText.toIntOrNull() ?: 0
-                    val id = member?.id ?: UUID.randomUUID().toString()
-                    val newMember = TeamMember(id, name, role, convertGoogleDriveUrl(imageUrl), order, category)
-                    onSave(newMember)
+                    val original = member ?: TeamMember(id = UUID.randomUUID().toString())
+                    val newMember = original.copy(name = name.trim(), role = role.trim(), imageUrl = convertGoogleDriveUrl(imageUrl.trim()),
+                        order = order, category = category.trim().ifBlank { "Geral" })
+                    scope.launch {
+                        try { onSave(newMember) }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (error: Exception) { saveError = error.message ?: "Não foi possível salvar o membro." }
+                        finally { isLoading = false }
+                    }
                 }
             ) {
-                Text("Salvar")
+                Text(if (isLoading) "Salvando…" else "Salvar")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(enabled = !isLoading && !isUploading, onClick = onDismiss) {
                 Text("Cancelar")
             }
         }
     )
+}
+
+private suspend fun saveTeamMember(member: TeamMember) {
+    check(BuildConfig.FIREBASE_PROJECT_ID.isNotEmpty()) { "O serviço da equipe está indisponível." }
+    // Preserve fields not edited by the dialog and wait for confirmed completion.
+    Firebase.firestore.collection("equipe").document(member.id).set(member, com.google.firebase.firestore.SetOptions.merge()).await()
 }
