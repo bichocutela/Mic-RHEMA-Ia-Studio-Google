@@ -60,7 +60,17 @@ data class BibleMissionProgress(
         get() = if (objectives.isEmpty()) 0f else objectives.map { it.fraction }.average().toFloat().coerceIn(0f, 1f)
 }
 
-internal const val BIBLE_JOURNEY_BASELINE_KEY = "__bible_journey_baseline__"
+internal const val BIBLE_JOURNEY_BASELINE_KEY = "bible_journey_baseline_v1"
+internal const val LEGACY_BIBLE_JOURNEY_BASELINE_KEY = "__bible_journey_baseline__"
+
+internal fun normalizeBibleJourneyActivityKeys(activities: Map<String, List<String>>): Map<String, List<String>> {
+    val legacy = activities[LEGACY_BIBLE_JOURNEY_BASELINE_KEY] ?: return activities
+    val normalized = activities.toMutableMap()
+    normalized.remove(LEGACY_BIBLE_JOURNEY_BASELINE_KEY)
+    // Prefer an already migrated snapshot. Never recalculate a user's starting point.
+    if (!normalized.containsKey(BIBLE_JOURNEY_BASELINE_KEY)) normalized[BIBLE_JOURNEY_BASELINE_KEY] = legacy
+    return normalized
+}
 
 private val bibleMissionActivityKeys = listOf(
     BadgeActivityKeys.PLANS,
@@ -94,7 +104,8 @@ internal fun MemberRequest.rawBibleMissionMetricValue(metric: BibleMissionMetric
 }
 
 private fun readBibleJourneyBaseline(member: MemberRequest): Map<BibleMissionMetric, Int> {
-    return member.badgeActivityIds[BIBLE_JOURNEY_BASELINE_KEY].orEmpty().mapNotNull { entry ->
+    return (member.badgeActivityIds[BIBLE_JOURNEY_BASELINE_KEY]
+        ?: member.badgeActivityIds[LEGACY_BIBLE_JOURNEY_BASELINE_KEY]).orEmpty().mapNotNull { entry ->
         val separator = entry.indexOf('=')
         if (separator <= 0) return@mapNotNull null
         val metric = runCatching { BibleMissionMetric.valueOf(entry.substring(0, separator)) }.getOrNull()
@@ -105,11 +116,14 @@ private fun readBibleJourneyBaseline(member: MemberRequest): Map<BibleMissionMet
 }
 
 fun ensureBibleJourneyBaseline(member: MemberRequest): MemberRequest {
-    if (member.badgeActivityIds.containsKey(BIBLE_JOURNEY_BASELINE_KEY)) return member
+    val normalized = normalizeBibleJourneyActivityKeys(member.badgeActivityIds)
+    if (normalized.containsKey(BIBLE_JOURNEY_BASELINE_KEY)) {
+        return if (normalized == member.badgeActivityIds) member else member.copy(badgeActivityIds = normalized)
+    }
     val snapshot = BibleMissionMetric.entries.map { metric ->
         "${metric.name}=${member.rawBibleMissionMetricValue(metric)}"
     }
-    val activities = member.badgeActivityIds.toMutableMap()
+    val activities = normalized.toMutableMap()
     activities[BIBLE_JOURNEY_BASELINE_KEY] = snapshot
     return member.copy(badgeActivityIds = activities)
 }

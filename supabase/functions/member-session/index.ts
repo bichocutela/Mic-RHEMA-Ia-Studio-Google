@@ -1,3 +1,4 @@
+import { unionActivitySources, compatibleJourneyActivity } from "./journey-baseline.ts";
 import { importPKCS8, SignJWT } from "npm:jose@5.10.0";
 
 const FIRESTORE_SCOPE = "https://www.googleapis.com/auth/datastore";
@@ -66,19 +67,6 @@ function fields(data: Record<string, unknown>) {
 }
 function stringList(value: unknown): string[] {
   return Array.isArray(value) ? value.map(String).filter(Boolean) : [];
-}
-function activityMap(value: unknown): Record<string, string[]> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, stringList(item)]));
-}
-function unionActivitySources(...sources: unknown[]): Record<string, string[]> {
-  const merged: Record<string, string[]> = {};
-  for (const source of sources) {
-    for (const [key, items] of Object.entries(activityMap(source))) {
-      merged[key] = [...new Set([...(merged[key] ?? []), ...items])];
-    }
-  }
-  return merged;
 }
 function unionStringLists(...sources: unknown[]) {
   return [...new Set(sources.flatMap((source) => stringList(source)))];
@@ -295,7 +283,7 @@ Deno.serve(async (request) => {
         found: true,
         memberId: consolidated.memberId,
         customToken,
-        member: { ...consolidated.merged, id: consolidated.memberId, phone },
+        member: { ...consolidated.merged, id: consolidated.memberId, phone, badgeActivityIds: compatibleJourneyActivity(consolidated.merged.badgeActivityIds) },
         duplicateCount: beforeDuplicateCount,
         duplicatesRemoved: consolidated.duplicateIds,
       });

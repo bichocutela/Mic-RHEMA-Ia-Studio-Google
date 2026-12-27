@@ -159,7 +159,7 @@ object MemberSessionClient {
     ) {
         val frozenMember = member.copy(
             unlockedBadgeIds = member.unlockedBadgeIds.toList(),
-            badgeActivityIds = member.badgeActivityIds.mapValues { (_, ids) -> ids.toList() }
+            badgeActivityIds = normalizeBibleJourneyActivityKeys(member.badgeActivityIds).mapValues { (_, ids) -> ids.toList() }
         )
         val queued = syncQueue.trySend(
             SyncRequest(
@@ -177,7 +177,7 @@ object MemberSessionClient {
     }
 
     private fun activitiesToJson(map: Map<String, List<String>>): JSONObject = JSONObject().apply {
-        map.forEach { (key, values) -> put(key, JSONArray(values.distinct())) }
+        normalizeBibleJourneyActivityKeys(map).forEach { (key, values) -> put(key, JSONArray(values.distinct())) }
     }
 
     internal fun memberFromJson(json: JSONObject): MemberRequest {
@@ -222,7 +222,7 @@ object MemberSessionClient {
             avatarId = json.optString("avatarId").ifBlank { DEFAULT_BIBLICAL_AVATAR_ID },
             unlockedBadgeIds = unlocked,
             equippedBadgeId = json.optString("equippedBadgeId").ifBlank { DEFAULT_BIBLICAL_BADGE_ID },
-            badgeActivityIds = activities,
+            badgeActivityIds = normalizeBibleJourneyActivityKeys(activities),
             supabaseStoragePath = json.optString("supabaseStoragePath"),
             address = json.optString("address"),
             birthDate = json.optString("birthDate"),
