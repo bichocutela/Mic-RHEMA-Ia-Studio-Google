@@ -750,7 +750,10 @@ LaunchedEffect(loggedInMemberState.value?.id, currentRoute) {
                 composable(Screen.Members.route) { MembersScreen() }
                 composable(Screen.Ibr.route) { 
                     IbrMainScreen(
-                        onNavigateToCourse = { courseId -> navController.navigate("ibr_course/$courseId") }
+                        onNavigateToCourse = { courseId -> navController.navigate("ibr_course/$courseId") },
+                        onNavigateToLesson = { courseId, chapterId ->
+                            navController.navigate("ibr_lesson/${android.net.Uri.encode(courseId)}/${android.net.Uri.encode(chapterId)}")
+                        }
                     ) 
                 }
                 composable(Screen.Discipulado.route) {
@@ -798,8 +801,8 @@ LaunchedEffect(loggedInMemberState.value?.id, currentRoute) {
                     )
                 ) { backStackEntry ->
                     val theme = backStackEntry.arguments?.getString("theme")
-                    PlansScreen(initialThemeName = theme, initialPlanId = backStackEntry.arguments?.getString("planId"), onNavigateToBible = { book, chap ->
-                        navController.navigate(YouVersionLinks.internalRoute(book, chap))
+                    PlansScreen(initialThemeName = theme, initialPlanId = backStackEntry.arguments?.getString("planId"), onNavigateToBible = { book, chap, verse, version ->
+                        navController.navigate(YouVersionLinks.internalRoute(book, chap, version, verse))
                     })
                 }
                 composable(Screen.About.route) { AboutScreen() }

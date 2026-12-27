@@ -20,7 +20,7 @@ internal fun NotificationIbrDestination(
     val member = loggedInMemberState.value
     val administrator = adminAuthenticatedState.value || member?.isAdmin == true
     if (!administrator && member?.isIbr != true) {
-        IbrMainScreen(onNavigateToCourse = onNavigateToCourse)
+        IbrMainScreen(onNavigateToCourse = onNavigateToCourse, onNavigateToLesson = onNavigateToLesson)
         return
     }
     val courses = ibrCoursesState.toList()
