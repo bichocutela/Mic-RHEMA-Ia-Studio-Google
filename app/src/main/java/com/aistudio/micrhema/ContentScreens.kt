@@ -18,6 +18,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -100,7 +101,7 @@ fun ContentScreen(initialType: String? = null, initialId: String? = null) {
                 }
                 "audio" -> {
                     selectedTab = 1
-                    selectedAudio = contentAudiosState.find { it.id == initialId }
+                    selectedAudio = ContentNavigation.findAudio(contentAudiosState, initialId)
                 }
                 "book" -> {
                     selectedTab = 0
@@ -193,6 +194,7 @@ fun ContentScreen(initialType: String? = null, initialId: String? = null) {
                 items(recentlyViewedState) { item ->
                     Card(
                         modifier = Modifier.width(140.dp).clickable {
+                            notificationOpened = true
                             when (item.type) {
                                 ContentType.BOOK -> {
                                     selectedTab = 0
@@ -200,7 +202,7 @@ fun ContentScreen(initialType: String? = null, initialId: String? = null) {
                                 }
                                 ContentType.AUDIO -> {
                                     selectedTab = 1
-                                    selectedAudio = contentAudiosState.find { it.id == item.id }
+                                    selectedAudio = ContentNavigation.findAudio(contentAudiosState, item.id)
                                 }
                                 ContentType.VIDEO -> {
                                     selectedTab = 2
@@ -255,11 +257,43 @@ fun ContentScreen(initialType: String? = null, initialId: String? = null) {
                 tabs.forEachIndexed { index, title ->
                     Tab(
                         selected = selectedTab == index,
-                        onClick = { selectedTab = index },
+                        onClick = { notificationOpened = true; selectedTab = index },
                         text = { Text(title) }
                     )
                 }
             }
+        }
+
+        val linkedAudio = selectedAudio
+        if (linkedAudio != null) {
+            AudioLinkedDetail(
+                audio = linkedAudio,
+                onBack = { selectedAudio = null },
+                onPlay = {
+                    if (ContentNavigation.canPlayAudio(linkedAudio)) {
+                        BadgeActivityTracker.record(context, BadgeActivityKeys.AUDIOS, linkedAudio.id)
+                        addRecentlyViewed(context, RecentlyViewedItem(linkedAudio.id, linkedAudio.title, linkedAudio.artist,
+                            linkedAudio.coverUrl, ContentType.AUDIO, linkedAudio.isCached, linkedAudio.progress))
+                        // Opening a link never starts or interrupts playback. A deliberate tap may play/resume.
+                        if (!ContentNavigation.isCurrentAudio(GlobalAudioPlayer.currentTrack.value, linkedAudio) ||
+                            !GlobalAudioPlayer.isPlaying.value) {
+                            GlobalAudioPlayer.playTrack(context, AudioTrack(linkedAudio.id, linkedAudio.title,
+                                linkedAudio.artist, linkedAudio.audioUrl, linkedAudio.coverUrl))
+                        }
+                        GlobalAudioPlayer.isExpanded.value = true
+                    }
+                }
+            )
+            return@Column
+        }
+
+        if (initialType == "audio" && !initialId.isNullOrBlank() && !notificationOpened && !isLocalLoading && selectedTab == 1) {
+            Text(
+                "O áudio deste link ainda não está disponível. Você pode atualizar ou escolher outro áudio.",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium
+            )
         }
 
         PullToRefreshBox(
@@ -276,6 +310,7 @@ fun ContentScreen(initialType: String? = null, initialId: String? = null) {
             when (selectedTab) {
                 0 -> BooksList(selectedBook, searchQuery, sortOption, isLocalLoading, onBookSelected = {
                     selectedBook = it
+                    if (it != null) notificationOpened = true
                     if (it != null) {
                         BadgeActivityTracker.record(context, BadgeActivityKeys.BOOKS, it.id)
                         addRecentlyViewed(context, RecentlyViewedItem(it.id, it.title, it.author, it.coverUrl, ContentType.BOOK, it.isCached, it.progress))
@@ -283,6 +318,7 @@ fun ContentScreen(initialType: String? = null, initialId: String? = null) {
                 })
                 1 -> AudiosList(null, searchQuery, sortOption, isLocalLoading, onAudioSelected = {
                     if (it != null) {
+                        notificationOpened = true
                         BadgeActivityTracker.record(context, BadgeActivityKeys.AUDIOS, it.id)
                         addRecentlyViewed(context, RecentlyViewedItem(it.id, it.title, it.artist, it.coverUrl, ContentType.AUDIO, it.isCached, it.progress))
                         GlobalAudioPlayer.playTrack(
@@ -300,6 +336,7 @@ fun ContentScreen(initialType: String? = null, initialId: String? = null) {
                 })
                 2 -> VideosList(selectedVideo, searchQuery, sortOption, isLocalLoading, onVideoSelected = {
                     selectedVideo = it
+                    if (it != null) notificationOpened = true
                     if (it != null) {
                         BadgeActivityTracker.record(context, BadgeActivityKeys.VIDEOS, it.id)
                         val reliableThumbnail = extractYouTubeVideoId(it.videoUrl)
@@ -310,9 +347,46 @@ fun ContentScreen(initialType: String? = null, initialId: String? = null) {
                 })
                 3 -> AlbumsList(selectedAlbum, searchQuery, sortOption, isLocalLoading, onAlbumSelected = {
                     selectedAlbum = it
+                    if (it != null) notificationOpened = true
                 })
             }
         }
+    }
+}
+
+@Composable
+private fun AudioLinkedDetail(audio: ContentAudio, onBack: () -> Unit, onPlay: () -> Unit) {
+    val current = ContentNavigation.isCurrentAudio(GlobalAudioPlayer.currentTrack.value, audio)
+    androidx.compose.foundation.layout.Column(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp)
+            .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Voltar aos áudios") }
+            Text("Áudio", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+        Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier.sizeIn(maxWidth = 220.dp).fillMaxWidth().aspectRatio(1f)) {
+            Box(contentAlignment = Alignment.Center) {
+                if (audio.coverUrl.isBlank()) Icon(Icons.Default.MusicNote, null, modifier = Modifier.size(64.dp))
+                else AsyncImage(model = audio.coverUrl, contentDescription = "Capa de ${audio.title}",
+                    contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+            }
+        }
+        Text(audio.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        if (audio.artist.isNotBlank()) Text(audio.artist, style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(onClick = onPlay, enabled = ContentNavigation.canPlayAudio(audio), modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.PlayArrow, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(if (current && GlobalAudioPlayer.isPlaying.value) "Abrir player" else "Reproduzir áudio")
+        }
+        if (!ContentNavigation.canPlayAudio(audio)) Text("Arquivo de áudio indisponível.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (audio.content.isNotBlank()) Text(audio.content, style = MaterialTheme.typography.bodyMedium)
+        TextButton(onClick = onBack) { Text("Ver todos os áudios") }
     }
 }
 
