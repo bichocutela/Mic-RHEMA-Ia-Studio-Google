@@ -236,7 +236,7 @@ fun ProfileScreen(
                         Text("Progresso das conquistas", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
                     Text(
-                        "${badgeProgress.completedIbrLessons} aulas IBR concluídas • ${badgeProgress.completedIbrCourses} cursos concluídos",
+                        "${profileCount(badgeProgress.completedIbrLessons, "aula IBR concluída", "aulas IBR concluídas")} • ${profileCount(badgeProgress.completedIbrCourses, "curso concluído", "cursos concluídos")}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

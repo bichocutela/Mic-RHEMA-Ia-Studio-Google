@@ -2,6 +2,11 @@ package com.aistudio.micrhema
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,9 +48,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private fun strongerHint(current: BibleQuizHintUsage, incoming: BibleQuizHintUsage): BibleQuizHintUsage {
@@ -86,13 +96,14 @@ fun BibleJourneyDialog(
     var serverRemainingCount by remember { mutableIntStateOf(-1) }
 
     val liveMember = loggedInMemberState.value?.takeIf { current ->
-        current.id == member.id || current.phone.filter(Char::isDigit) == member.phone.filter(Char::isDigit)
+        current.id == member.id || (member.phone.filter(Char::isDigit).isNotBlank() && current.phone.filter(Char::isDigit) == member.phone.filter(Char::isDigit))
     } ?: member
 
     LaunchedEffect(liveMember.id) {
         BibleJourneyProgressTracker.reconcileMissionRewards(context, liveMember)
     }
 
+    val serverCounts = remember(liveMember.id) { mutableStateMapOf<BibleQuizDifficulty, Int>() }
     val stats = BibleJourneyProgressTracker.stats(liveMember)
     val badgeProgress = calculateBadgeProgress(liveMember)
     val missionProgress = calculateBibleMissionProgress(liveMember)
@@ -104,10 +115,17 @@ fun BibleJourneyDialog(
     val answeredInDifficulty = questions.count { it.id in answeredIds }
     val answeredDisplay = if (serverAnsweredCount >= 0) serverAnsweredCount else answeredInDifficulty
     val totalDisplay = if (serverTotalCount > 0) serverTotalCount else questions.size
+    val historyIncomplete = serverCounts.any { (kind, count) ->
+        val localQuestions = BibleQuizCatalog.questions.filter { it.difficulty == kind } + BibleQuizExpansion.byDifficulty(kind)
+        count > localQuestions.count { it.id in answeredIds }
+    }
     val question = currentQuestionId?.let { id -> questions.firstOrNull { it.id == id } }
 
     LaunchedEffect(difficulty, liveMember.id, liveMember.phone, questions, questionReloadKey) {
         questionLoading = true
+        serverAnsweredCount = -1
+        serverTotalCount = -1
+        serverRemainingCount = -1
         questionLoadFailed = false
         errorMessage = ""
         reviewMode = false
@@ -131,6 +149,7 @@ fun BibleJourneyDialog(
         runCatching { QuizAuthorityClient.nextQuestionNow(liveMember, difficulty) }
             .onSuccess { state ->
                 serverAnsweredCount = state.answered
+                serverCounts[difficulty] = state.answered
                 serverTotalCount = state.total
                 serverRemainingCount = state.remaining
 
@@ -152,6 +171,7 @@ fun BibleJourneyDialog(
                 }
             }
             .onFailure {
+                if (it is CancellationException) throw it
                 // A última tela confirmada continua disponível até offline. Só
                 // precisamos do servidor novamente quando o membro decidir avançar.
                 if (savedQuestion != null && savedSubmission != null) {
@@ -168,53 +188,43 @@ fun BibleJourneyDialog(
         questionLoading = false
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = { if (!answerLoading && !hintLoading) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = !answerLoading && !hintLoading,
+            dismissOnClickOutside = !answerLoading && !hintLoading)
+    ) {
+        Box(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
         Surface(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 760.dp),
-            shape = RoundedCornerShape(28.dp),
+            modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().heightIn(max = 760.dp),
+            shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 12.dp
         ) {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.size(10.dp))
+                    Spacer(Modifier.size(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text("Jornada Bíblica", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text("Quiz, XP, missões e Emblemas do Perfil", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Quiz, XP, missões e emblemas", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    TextButton(onClick = onDismiss) { Text("Fechar") }
+                    TextButton(onClick = onDismiss, enabled = !answerLoading && !hintLoading) { Text("Fechar") }
                 }
-
-                JourneySummaryCard(stats, badgeProgress)
+                Column(
+                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                JourneySummaryCard(stats, badgeProgress, historyIncomplete)
 
                 Text("Dificuldade", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BibleQuizDifficulty.entries.forEach { item ->
-                        val selected = item == difficulty
-                        val canChangeDifficulty = submission == null && !answerLoading && !hintLoading && !questionLoading
-                        if (selected) {
-                            Button(
-                                onClick = { if (canChangeDifficulty) difficulty = item },
-                                enabled = canChangeDifficulty,
-                                contentPadding = ButtonDefaults.ContentPadding
-                            ) {
-                                Text("${item.label} · ${item.baseXp} XP")
-                            }
-                        } else {
-                            OutlinedButton(
-                                onClick = { if (canChangeDifficulty) difficulty = item },
-                                enabled = canChangeDifficulty,
-                                contentPadding = ButtonDefaults.ContentPadding
-                            ) {
-                                Text(item.label)
-                            }
-                        }
-                    }
-                }
+                JourneyDifficultySelector(
+                    selected = difficulty,
+                    enabled = (submission == null || reviewMode) && !answerLoading && !hintLoading && !questionLoading,
+                    onSelect = { difficulty = it }
+                )
                 if (submission != null && !reviewMode) {
                     Text(
                         "Esta é sua última resposta. Ela ficará aqui até você decidir sortear a próxima pergunta.",
@@ -313,6 +323,7 @@ fun BibleJourneyDialog(
                                     }.onSuccess { effective ->
                                         if (currentQuestionId == expectedQuestionId) hintUsed = strongerHint(hintUsed, effective)
                                     }.onFailure {
+                                        if (it is CancellationException) throw it
                                         errorMessage = it.message ?: "Não foi possível carregar a dica agora."
                                     }
                                     hintLoading = false
@@ -333,6 +344,7 @@ fun BibleJourneyDialog(
                                     }.onSuccess { effective ->
                                         if (currentQuestionId == expectedQuestionId) hintUsed = strongerHint(hintUsed, effective)
                                     }.onFailure {
+                                        if (it is CancellationException) throw it
                                         errorMessage = it.message ?: "Não foi possível carregar a dica agora."
                                     }
                                     hintLoading = false
@@ -347,16 +359,29 @@ fun BibleJourneyDialog(
                             answerLoading = true
                             scope.launch {
                                 runCatching {
-                                    BibleJourneyProgressTracker.submitQuizAnswer(context, question, index, hintUsed)
+                                    if (reviewMode) {
+                                        val evaluated = BibleQuizEngine.answer(question, index, hintUsed).copy(awardedXp = 0)
+                                        BibleQuizSubmission(evaluated, firstAttempt = false, xpGranted = 0,
+                                            totalXp = BibleJourneyProgressTracker.totalXp(liveMember))
+                                    } else BibleJourneyProgressTracker.submitQuizAnswer(context, question, index, hintUsed)
                                 }.onSuccess { value ->
                                     if (currentQuestionId == expectedQuestionId) {
                                         selectedOption = value.result.selectedOptionIndex
                                         hintUsed = value.result.hintUsed
                                         submission = value
-                                        val latestMember = loggedInMemberState.value ?: liveMember
-                                        BibleJourneySessionStore.save(context, latestMember, difficulty, value)
+                                        if (!reviewMode) {
+                                            val latestMember = loggedInMemberState.value ?: liveMember
+                                            BibleJourneySessionStore.save(context, latestMember, difficulty, value)
+                                            if (value.firstAttempt && serverAnsweredCount >= 0) {
+                                                serverAnsweredCount = (serverAnsweredCount + 1).coerceAtMost(totalDisplay)
+                                                serverCounts[difficulty] = serverAnsweredCount
+                                                if (serverRemainingCount >= 0) serverRemainingCount = (serverRemainingCount - 1).coerceAtLeast(0)
+                                            }
+                                        }
                                     }
                                 }.onFailure {
+                                    if (it is CancellationException) throw it
+                                    selectedOption = -1
                                     errorMessage = it.message ?: "Não foi possível registrar esta resposta."
                                 }
                                 answerLoading = false
@@ -392,6 +417,7 @@ fun BibleJourneyDialog(
                                         runCatching { QuizAuthorityClient.nextQuestionNow(latestMember, difficulty) }
                                             .onSuccess { state ->
                                                 serverAnsweredCount = state.answered
+                                                serverCounts[difficulty] = state.answered
                                                 serverTotalCount = state.total
                                                 serverRemainingCount = state.remaining
                                                 val nextId = state.questionId?.takeIf { id -> questions.any { it.id == id } }
@@ -409,6 +435,7 @@ fun BibleJourneyDialog(
                                                 }
                                             }
                                             .onFailure {
+                                                if (it is CancellationException) throw it
                                                 errorMessage = it.message ?: "Não foi possível sortear a próxima pergunta. Tente novamente."
                                             }
                                         answerLoading = false
@@ -455,31 +482,32 @@ fun BibleJourneyDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                }
             }
+        }
         }
     }
 }
 
 @Composable
-private fun JourneySummaryCard(stats: BibleJourneyStats, badgeProgress: BadgeProgressSummary) {
+private fun JourneySummaryCard(stats: BibleJourneyStats, badgeProgress: BadgeProgressSummary, historyIncomplete: Boolean) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f)),
         shape = RoundedCornerShape(20.dp)
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column {
-                    Text("${stats.totalXp} XP", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text("Experiência acumulada", style = MaterialTheme.typography.bodySmall)
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("${stats.accuracyPercent}%", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text("Precisão", style = MaterialTheme.typography.bodySmall)
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("${stats.correctAnswers}/${stats.answeredQuestions} acertos")
-                Text("${stats.hardCorrectAnswers} difíceis")
+            val display = journeyAccuracyDisplay(stats.answeredQuestions, stats.correctAnswers, historyIncomplete)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("${stats.totalXp} XP", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text("Experiência acumulada", style = MaterialTheme.typography.bodySmall)
+                HorizontalDivider()
+                Text("Precisão: ${display.precision}", fontWeight = FontWeight.SemiBold)
+                Text("${display.answers} • ${stats.hardCorrectAnswers} difíceis registrados", style = MaterialTheme.typography.bodyMedium)
+                if (display.incomplete) Text(
+                    "O servidor já confirmou mais respostas do que o histórico de acertos deste aparelho. A precisão total ainda não está disponível.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             badgeProgress.nextLevel?.let { next ->
                 Text("Próximo emblema: Nível ${next.level} · ${next.name}", fontWeight = FontWeight.SemiBold)
@@ -488,6 +516,45 @@ private fun JourneySummaryCard(stats: BibleJourneyStats, badgeProgress: BadgePro
             }
         }
     }
+}
+
+@Composable
+private fun JourneyDifficultySelector(
+    selected: BibleQuizDifficulty, enabled: Boolean, onSelect: (BibleQuizDifficulty) -> Unit
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = journeyStackDifficulty(maxWidth.value, LocalDensity.current.fontScale)
+        if (compact) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                BibleQuizDifficulty.entries.forEach { item ->
+                    JourneyDifficultyButton(item, item == selected, enabled, Modifier.fillMaxWidth(), onSelect)
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                BibleQuizDifficulty.entries.forEach { item ->
+                    JourneyDifficultyButton(item, item == selected, enabled, Modifier.weight(1f), onSelect)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JourneyDifficultyButton(
+    item: BibleQuizDifficulty, selected: Boolean, enabled: Boolean, modifier: Modifier,
+    onSelect: (BibleQuizDifficulty) -> Unit
+) {
+    val content: @Composable () -> Unit = {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(item.label, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold)
+            Text("${item.baseXp} XP", style = MaterialTheme.typography.labelSmall)
+        }
+    }
+    if (selected) Button(onClick = { onSelect(item) }, enabled = enabled, modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)) { content() }
+    else OutlinedButton(onClick = { onSelect(item) }, enabled = enabled, modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)) { content() }
 }
 
 @Composable

@@ -28,8 +28,8 @@ fun PrayerScreen(initialRequestId: String? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val member = loggedInMemberState.value
-    var name by remember { mutableStateOf(member?.name.orEmpty()) }
-    var request by remember { mutableStateOf("") }
+    var name by remember(member?.id) { mutableStateOf(member?.name.orEmpty()) }
+    var request by remember(member?.id) { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
 
     LaunchedEffect(member?.id) {
@@ -40,8 +40,8 @@ fun PrayerScreen(initialRequestId: String? = null) {
         onDispose { PrayerRepository.stopUserListener() }
     }
 
-    var openedRequest by remember { mutableStateOf<PrayerRequest?>(null) }
-    var notificationOpened by remember(initialRequestId) { mutableStateOf(false) }
+    var openedRequest by remember(member?.id) { mutableStateOf<PrayerRequest?>(null) }
+    var notificationOpened by remember(initialRequestId, member?.id) { mutableStateOf(false) }
     LaunchedEffect(initialRequestId, userPrayerRequestsState.toList()) {
         if (!initialRequestId.isNullOrBlank() && !notificationOpened) {
             openedRequest = userPrayerRequestsState.find { it.id == initialRequestId }

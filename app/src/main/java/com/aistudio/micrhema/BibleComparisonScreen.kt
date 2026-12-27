@@ -42,7 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,7 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,30 +78,33 @@ fun BibleComparisonScreen(
     var showBookDialog by remember { mutableStateOf(false) }
     var showChapterDialog by remember { mutableStateOf(false) }
     var showVersionDialog by remember { mutableStateOf(false) }
-    val coroutineScope = rememberCoroutineScope()
+    var reloadKey by remember { mutableIntStateOf(0) }
     val verse = verseInput.toIntOrNull()
     val selectedVersionKey = selectedVersions.joinToString(",")
 
-    fun compareVerse() {
-        if (verse == null || verse < 1 || selectedVersions.size < 2) return
-        coroutineScope.launch {
-            isLoading = true
-            errorMessage = null
-            comparison = BollsBibleApi.getVerseComparison(
+    fun compareVerse() { reloadKey++ }
+
+    LaunchedEffect(selectedBook, selectedChapter, verse, selectedVersionKey, reloadKey) {
+        comparison = emptyList()
+        errorMessage = null
+        if (verse == null || verse < 1 || selectedVersions.size < 2) {
+            isLoading = false
+            errorMessage = "Informe um versículo válido e escolha pelo menos duas versões."
+            return@LaunchedEffect
+        }
+        isLoading = true
+        try {
+            val result = BollsBibleApi.getVerseComparison(
                 book = selectedBook,
                 chapter = selectedChapter,
                 verse = verse,
-                versionCodes = selectedVersions
+                versionCodes = selectedVersions.toList()
             )
-            if (comparison.none { it.second != null }) {
-                errorMessage = "Não foi possível carregar esse versículo. Verifique a referência e sua conexão."
-            }
-            isLoading = false
-        }
-    }
-
-    LaunchedEffect(selectedBook, selectedChapter, verse, selectedVersionKey) {
-        compareVerse()
+            comparison = result
+            if (result.none { it.second != null }) errorMessage = "Não foi possível carregar esse versículo. Verifique a referência e sua conexão."
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Exception) { errorMessage = "Não foi possível comparar as versões. Tente novamente." }
+        finally { isLoading = false }
     }
 
     Scaffold(

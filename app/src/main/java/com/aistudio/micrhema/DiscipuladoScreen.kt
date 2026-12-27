@@ -106,7 +106,7 @@ fun DiscipuladoPdfReaderScreen(
     pdfId: String,
     onBack: () -> Unit
 ) {
-    val pdf = discipuladoPdfsState.firstOrNull { it.id == pdfId }
+    val pdf = discipuladoPdfsState.firstOrNull { it.id == pdfId && it.isPublished }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -124,7 +124,7 @@ fun DiscipuladoPdfReaderScreen(
                 modifier = Modifier.fillMaxSize().padding(paddingValues),
                 contentAlignment = Alignment.Center
             ) {
-                Text("Estudo não encontrado.", color = MaterialTheme.colorScheme.error)
+                Text("Estudo indisponível ou não encontrado.", color = MaterialTheme.colorScheme.error)
             }
         } else {
             val source = pdf.fileUrl.ifBlank { pdf.storagePath }

@@ -105,12 +105,13 @@ fun PlansScreen(initialThemeName: String? = null, initialPlanId: String? = null,
         CategoryScreen(
             category = selectedCategory!!,
             onBack = { selectedCategory = null },
-            onThemeClick = { selectedTheme = it }
+            onThemeClick = { notificationOpened = true; selectedTheme = it }
         )
     } else {
         MainPlansScreen(
-            onCategoryClick = { selectedCategory = it },
+            onCategoryClick = { notificationOpened = true; selectedCategory = it },
             onThemeClick = { theme ->
+                notificationOpened = true
                 selectedCategory = allPlans.firstOrNull { category -> category.themes.any { it.title == theme.title } }
                 selectedTheme = theme
             }
@@ -141,8 +142,7 @@ fun MainPlansScreen(onCategoryClick: (PlanCategory) -> Unit, onThemeClick: (Plan
         onRefresh = {
             coroutineScope.launch {
                 isRefreshing = true
-                forceRefreshData()
-                isRefreshing = false
+                try { forceRefreshData() } finally { isRefreshing = false }
             }
         },
         modifier = Modifier.fillMaxSize()

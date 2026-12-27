@@ -34,10 +34,16 @@ fun DevotionalsScreen(initialDevotionalId: String? = null) {
         selectedDevotional = null
     }
 
-    LaunchedEffect(initialDevotionalId, devotionalsState) {
-        if (initialDevotionalId != null) {
-            val dev = devotionalsState.find { it.id == initialDevotionalId }
-            if (dev != null) selectedDevotional = dev
+    var notificationOpened by remember(initialDevotionalId) { mutableStateOf(false) }
+    val today = java.time.LocalDate.now()
+    LaunchedEffect(initialDevotionalId, devotionalsState.toList(), today) {
+        if (!initialDevotionalId.isNullOrBlank() && !notificationOpened) {
+            val dev = DevotionalDateUtils.availableUntilToday(devotionalsState.toList(), today)
+                .firstOrNull { it.id == initialDevotionalId }
+            if (dev != null) {
+                notificationOpened = true
+                selectedDevotional = dev
+            }
         }
     }
 
@@ -51,7 +57,6 @@ fun DevotionalsScreen(initialDevotionalId: String? = null) {
         var newestFirst by remember { mutableStateOf(true) }
         var sortMenuExpanded by remember { mutableStateOf(false) }
         val coroutineScope = rememberCoroutineScope()
-        val today = java.time.LocalDate.now()
         val availableDevotionals = remember(devotionalsState.toList(), newestFirst, today) {
             val dated = DevotionalDateUtils.availableUntilToday(devotionalsState.toList(), today)
                 .sortedWith(
@@ -67,8 +72,7 @@ fun DevotionalsScreen(initialDevotionalId: String? = null) {
                 onRefresh = {
                     coroutineScope.launch {
                         isRefreshing = true
-                        forceRefreshData()
-                        isRefreshing = false
+                        try { forceRefreshData() } finally { isRefreshing = false }
                     }
                 },
                 modifier = Modifier.padding(paddingValues).fillMaxSize()
@@ -141,6 +145,7 @@ fun DevotionalsScreen(initialDevotionalId: String? = null) {
                         ) {
                             items(availableDevotionals, key = { it.id.ifBlank { "${it.date}:${it.title}" } }) { devotional ->
                                 DevotionalCard(devotional = devotional) {
+                                    notificationOpened = true
                                     selectedDevotional = devotional
                                 }
                             }
