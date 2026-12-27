@@ -436,7 +436,7 @@ fun BooksList(selectedBook: ContentBook?, searchQuery: String, sortOption: Media
                             shape = RoundedCornerShape(24.dp)
                         ) {
                             Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(modifier = Modifier.size(80.dp, 120.dp).clip(RoundedCornerShape(12.dp)).background(shimmerBrush()))
+                                SkeletonItem(width = 80.dp, height = 120.dp, shape = RoundedCornerShape(12.dp))
                                 Spacer(modifier = Modifier.width(16.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     SkeletonItem(width = 200.dp, height = 24.dp)

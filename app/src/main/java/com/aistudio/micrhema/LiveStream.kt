@@ -59,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -198,10 +199,10 @@ fun LiveStreamHomeBanner(onOpen: () -> Unit) {
     val state = liveStreamState.value
     if (!state.isLive || (state.videoId.isBlank() && state.url.isBlank())) return
     val transition = rememberInfiniteTransition(label = "livePulse")
-    val pulse by transition.animateFloat(initialValue = 0.45f, targetValue = 1f, animationSpec = infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "livePulseAlpha")
+    val pulse = transition.animateFloat(initialValue = 0.45f, targetValue = 1f, animationSpec = infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "livePulseAlpha")
     Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).clickable { onOpen() }, shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFFFECEC))) {
         Row(modifier = Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(modifier = Modifier.size(14.dp).alpha(pulse).background(Color(0xFFE53935), CircleShape))
+            Box(modifier = Modifier.size(14.dp).graphicsLayer { alpha = pulse.value }.background(Color(0xFFE53935), CircleShape))
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text("ESTAMOS AO VIVO", color = Color(0xFFC62828), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold)
