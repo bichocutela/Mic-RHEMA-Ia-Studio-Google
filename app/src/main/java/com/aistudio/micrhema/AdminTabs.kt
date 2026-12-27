@@ -61,7 +61,9 @@ fun AdminTabsScreen() {
                     modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    val bottomTabs = appTabsState.filter { it.isVisible && it.showInBottomBar }.sortedBy { it.order }
+                    val visible = NavigationPresentation.visible(appTabsState, adminAppSettingsState.value.showDonationsTab)
+                    val bottomTabs = NavigationPresentation.configuredBottom(visible)
+                    val displayed = NavigationPresentation.bottom(visible)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Visibility, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -76,33 +78,27 @@ fun AdminTabsScreen() {
                         AssistChip(
                             onClick = {},
                             enabled = false,
-                            label = { Text("${bottomTabs.size}/5") }
+                            label = { Text("${displayed.size}/${NavigationPresentation.MAX_BOTTOM_TABS}") }
                         )
                     }
-                    if (bottomTabs.isEmpty()) {
+                    FloatingNavigationBar(
+                        items = displayed,
+                        currentRoute = displayed.firstOrNull()?.let(NavigationPresentation::route),
+                        onNavigate = {},
+                        onMenuClick = {},
+                        preview = true
+                    )
+                    Text(
+                        if (bottomTabs.isEmpty()) "As abas visíveis continuam disponíveis em Mais."
+                        else "Até quatro abas mais o botão Mais, na ordem configurada.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (bottomTabs.size > NavigationPresentation.MAX_BOTTOM_TABS) {
                         Text(
-                            "Nenhuma aba está configurada para aparecer no menu inferior.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        NavigationBar {
-                            bottomTabs.take(5).forEachIndexed { index, tab ->
-                                NavigationBarItem(
-                                    selected = index == 0,
-                                    onClick = { },
-                                    enabled = false,
-                                    icon = { Icon(getIconFromName(tab.iconName), contentDescription = null) },
-                                    label = { Text(tab.title, maxLines = 1) }
-                                )
-                            }
-                        }
-                    }
-                    if (bottomTabs.size > 5) {
-                        Text(
-                            "Há ${bottomTabs.size} abas selecionadas, mas o menu inferior deve ter no máximo 5. Apenas as cinco primeiras aparecem na prévia.",
+                            "As demais abas continuam acessíveis pelo menu Mais. Nenhuma configuração será alterada.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }

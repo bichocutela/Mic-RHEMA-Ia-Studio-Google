@@ -221,14 +221,13 @@ fun MainScreen() {
     val isImeVisible = WindowInsets.ime.getBottom(density) > 0
     val visibleTabs by remember {
         derivedStateOf {
-            appTabsState
-                .filter { it.isVisible && (it.id != "10" || adminAppSettingsState.value.showDonationsTab) }
-                .sortedBy { it.order }
+            NavigationPresentation.visible(appTabsState, adminAppSettingsState.value.showDonationsTab)
         }
     }
     ForcedUpdateGate()
-    val bottomBarItems = remember(visibleTabs) { visibleTabs.filter { it.showInBottomBar } }
-    val drawerItems = remember(visibleTabs) { visibleTabs.filter { !it.showInBottomBar } }
+    val bottomBarItems = remember(visibleTabs) { NavigationPresentation.bottom(visibleTabs) }
+    val quickItems = remember(visibleTabs) { NavigationPresentation.quick(visibleTabs) }
+    val groupedItems = remember(visibleTabs) { NavigationPresentation.drawerGroups(visibleTabs) }
     
     val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
@@ -382,7 +381,7 @@ fun MainScreen() {
     }
     val scope = rememberCoroutineScope()
     var currentRoute by remember { mutableStateOf(Screen.Home.route) }
-    var topBarTitle by remember { mutableStateOf(Screen.Home.title) }
+    val currentSection = NavigationPresentation.section(currentRoute)
 
     LaunchedEffect(adminAppSettingsState.value.notificationsEnabled) {
         NotificationHelper.applyAdminNotificationPolicy(
@@ -392,12 +391,8 @@ fun MainScreen() {
     }
 
     DisposableEffect(navController) {
-    val listener = androidx.navigation.NavController.OnDestinationChangedListener { _, destination, _ ->
-        currentRoute = destination.route ?: Screen.Home.route
-        val foundTab = appTabsState.find {
-            (if (it.id == "bible_tab") "bible" else (it.systemRoute ?: "custom_tab/${it.id}")) == currentRoute
-        }
-        topBarTitle = foundTab?.title ?: "MIC Rhema"
+    val listener = androidx.navigation.NavController.OnDestinationChangedListener { _, destination, arguments ->
+        currentRoute = NavigationPresentation.section(destination.route, if (destination.route == "custom_tab/{id}") arguments?.getString("id") else null) ?: Screen.Home.route
     }
     navController.addOnDestinationChangedListener(listener)
     onDispose { navController.removeOnDestinationChangedListener(listener) }
@@ -502,27 +497,32 @@ LaunchedEffect(loggedInMemberState.value?.id, currentRoute) {
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                 
-                val groupsMapping = remember {
-                    listOf(
-                        "CONTEÚDO" to listOf("Início", "Bíblia", "Devocionais", "Cursos IBR", "Mídia", "Planos"),
-                        "Comunidade" to listOf("Pedidos de Oração", "Membros", "Equipe"),
-                        "Igreja" to listOf("Cultos", "Dízimos e Ofertas"),
-                        "Sistema" to listOf("Configurações", "Sobre"),
-                        "Administração" to listOf("Área ADM")
+                fun openTab(item: AppTab) {
+                    navController.navigate(NavigationPresentation.route(item)) {
+                        popUpTo(navController.graph.startDestinationId)
+                        launchSingleTop = true
+                    }
+                    scope.launch { drawerState.close() }
+                }
+
+                if (quickItems.isNotEmpty()) {
+                    Text(
+                        "ACESSO RÁPIDO",
+                        modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    quickItems.forEach { item ->
+                        MicDrawerTab(item, currentSection, NavigationPresentation.quickLabel(item)) { openTab(item) }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
+
                 var expandedGroups by remember(drawerPreferences) {
-                    mutableStateOf(drawerPreferences.getStringSet("expanded_groups", setOf("CONTEÚDO"))!!.toSet())
+                    mutableStateOf(drawerPreferences.getStringSet("expanded_groups", emptySet())?.toSet().orEmpty())
                 }
-                
-                val groupedItems = remember(drawerItems, groupsMapping) {
-                    drawerItems.groupBy { item ->
-                        groupsMapping.find { it.second.contains(item.title) }?.first ?: "CONTEÚDO"
-                    }.toSortedMap(compareBy { key -> 
-                        groupsMapping.indexOfFirst { it.first == key }
-                    })
-                }
-                
+
                 groupedItems.forEach { (groupName, items) ->
                     val isExpanded = expandedGroups.contains(groupName)
                     val groupIcon = when (groupName) {
@@ -544,7 +544,8 @@ LaunchedEffect(loggedInMemberState.value?.id, currentRoute) {
                                 }
                                 drawerPreferences.edit().putStringSet("expanded_groups", expandedGroups).apply()
                             }
-                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -556,7 +557,7 @@ LaunchedEffect(loggedInMemberState.value?.id, currentRoute) {
                                 modifier = Modifier.padding(end = 12.dp)
                             )
                             Text(
-                                text = groupName,
+                                text = if (groupName == NavigationPresentation.CONTENT_GROUP) "Conteúdo" else groupName,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
@@ -576,42 +577,7 @@ LaunchedEffect(loggedInMemberState.value?.id, currentRoute) {
                     ) {
                         Column {
                             items.forEach { item ->
-                                val route = if (item.id == "bible_tab") "bible" else (item.systemRoute ?: "custom_tab/${item.id}")
-                                val itemIcon = when (item.title) {
-                                    "Bíblia" -> androidx.compose.material.icons.Icons.Default.MenuBook
-                                    "Devocionais" -> androidx.compose.material.icons.Icons.Default.Book
-                                    "Cursos IBR" -> androidx.compose.material.icons.Icons.Default.School
-                                    "Mídia" -> androidx.compose.material.icons.Icons.Default.PlayCircle
-                                    "Pedidos de Oração" -> androidx.compose.material.icons.Icons.Default.VolunteerActivism
-                                    "Membros" -> androidx.compose.material.icons.Icons.Default.Group
-                                    "Equipe" -> androidx.compose.material.icons.Icons.Default.Badge
-                                    "Dízimos e Ofertas" -> androidx.compose.material.icons.Icons.Default.Favorite
-                                    "Configurações" -> androidx.compose.material.icons.Icons.Default.Settings
-                                    "Sobre" -> androidx.compose.material.icons.Icons.Default.Info
-                                    "Área ADM" -> androidx.compose.material.icons.Icons.Default.AdminPanelSettings
-                                    else -> getIconFromName(item.iconName)
-                                }
-                                NavigationDrawerItem(
-                                    icon = { Icon(itemIcon, contentDescription = null) },
-                                    label = { Text(item.title) },
-                                    selected = currentRoute == route,
-                                    colors = NavigationDrawerItemDefaults.colors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                                        unselectedContainerColor = Color.Transparent,
-                                        selectedIconColor = MaterialTheme.colorScheme.secondary,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        selectedTextColor = MaterialTheme.colorScheme.secondary,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                    ),
-                                    onClick = {
-                                        navController.navigate(route) {
-                                            popUpTo(navController.graph.startDestinationId)
-                                            launchSingleTop = true
-                                        }
-                                        scope.launch { drawerState.close() }
-                                    },
-                                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                                )
+                                MicDrawerTab(item, currentSection) { openTab(item) }
                             }
                         }
                     }
@@ -641,11 +607,11 @@ LaunchedEffect(loggedInMemberState.value?.id, currentRoute) {
                     }
                 ) {
                     bottomBarItems.forEach { item ->
-                        val route = if (item.id == "bible_tab") "bible" else (item.systemRoute ?: "custom_tab/${item.id}")
+                        val route = NavigationPresentation.route(item)
                         NavigationRailItem(
-                            icon = { Icon(getIconFromName(item.iconName), contentDescription = null) },
-                            label = { Text(item.title) },
-                            selected = currentRoute == route,
+                            icon = { Icon(micNavigationIcon(item), contentDescription = null) },
+                            label = { Text(NavigationPresentation.bottomLabel(item)) },
+                            selected = currentSection == route,
                             onClick = {
                                 navController.navigate(route) {
                                     popUpTo(navController.graph.startDestinationId)
@@ -661,13 +627,13 @@ LaunchedEffect(loggedInMemberState.value?.id, currentRoute) {
                 modifier = Modifier.weight(1f),
                 containerColor = MaterialTheme.colorScheme.background,
                 bottomBar = {
-                    if (!isImeVisible && currentRoute != Screen.Admin.route) {
+                    if (!isImeVisible) {
                         Column(modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
                             PersistentAudioPlayerBar()
                             if (isCompact) {
                                 FloatingNavigationBar(
                                     items = bottomBarItems,
-                                    currentRoute = currentRoute,
+                                    currentRoute = currentSection,
                                     onNavigate = { route ->
                                         navController.navigate(route) {
                                             popUpTo(navController.graph.startDestinationId)
