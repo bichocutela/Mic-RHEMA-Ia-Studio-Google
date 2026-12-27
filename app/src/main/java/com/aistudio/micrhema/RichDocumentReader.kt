@@ -32,7 +32,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 /** Formatos compactados que o MIC Rhema renderiza sem depender de outro aplicativo. */
 enum class RichDocumentKind { DOCX, EPUB }
 
-private data class PreparedRichDocument(
+internal data class PreparedRichDocument(
     val html: String,
     val baseUrl: String,
     val cacheKey: String
@@ -224,7 +224,7 @@ private class ScrollableDocumentWebView(context: Context) : WebView(context) {
 
 private fun cssColor(argb: Int): String = String.format("#%06X", 0xFFFFFF and argb)
 
-private object RichDocumentParser {
+internal object RichDocumentParser {
     private const val MAX_PACKAGE_BYTES = 50L * 1024L * 1024L
     private const val MAX_UNPACKED_BYTES = 120L * 1024L * 1024L
     private const val MAX_ZIP_ENTRIES = 5000
@@ -260,9 +260,7 @@ private object RichDocumentParser {
         val completed = File(unpacked, ".complete")
         val body = try {
             if (kind == RichDocumentKind.DOCX && format == DocumentFormat.DOC) {
-                LegacyWordText.read(packageFile).split('\n').joinToString("") { line ->
-                    "<p>${escapeHtml(line).ifBlank { "&nbsp;" }}</p>"
-                }
+                renderLegacyWord(LegacyWordText.read(packageFile))
             } else {
                 require((kind == RichDocumentKind.DOCX && format == DocumentFormat.DOCX) ||
                     (kind == RichDocumentKind.EPUB && format == DocumentFormat.EPUB)) {
@@ -346,21 +344,30 @@ private object RichDocumentParser {
         }
     }
 
-    private fun renderDocx(root: File): String {
+    // Word is rendered as continuous reading, not a simulation of printed pages.
+    internal fun renderLegacyWord(text: String): String = text.lineSequence()
+        .filter { it.any { ch -> !ch.isWhitespace() && ch != '\u200B' && ch != '\uFEFF' } }
+        .joinToString("") { "<p>${escapeHtml(it.trim())}</p>" }
+
+    internal fun renderDocx(root: File): String {
         val documentFile = File(root, "word/document.xml")
         if (!documentFile.exists()) throw IllegalArgumentException("Este arquivo não parece ser um DOCX válido.")
         val rels = parseDocxRelationships(File(root, "word/_rels/document.xml.rels"))
         val document = parseXml(documentFile)
         val body = document.getElementsByTagNameNS("*", "body").item(0)
             ?: throw IllegalArgumentException("O DOCX não possui corpo de texto.")
-        val html = StringBuilder()
-        for (child in childNodes(body)) {
+        return renderDocxBlocks(body, root, rels)
+    }
+
+    private fun renderDocxBlocks(node: Node, root: File, rels: Map<String, DocxRelationship>): String = buildString {
+        childNodes(node).forEach { child ->
             when (tag(child)) {
-                "p" -> html.append(renderDocxParagraph(child, root, rels))
-                "tbl" -> html.append(renderDocxTable(child, root, rels))
+                "p" -> append(renderDocxParagraph(child, root, rels))
+                "tbl" -> append(renderDocxTable(child, root, rels))
+                // Word can wrap complete paragraphs in content controls.
+                "sdt", "sdtContent", "customXml", "ins" -> append(renderDocxBlocks(child, root, rels))
             }
         }
-        return html.toString()
     }
 
     private data class DocxRelationship(val target: String, val external: Boolean)
@@ -392,10 +399,13 @@ private object RichDocumentParser {
             "both", "justify" -> " style=\"text-align:justify\""
             else -> ""
         }
-        val content = buildString {
-            if (numbered) append("<span class=\"bullet\">•</span>")
-            childNodes(node).filter { tag(it) != "pPr" }.forEach { append(renderDocxInline(it, root, rels)) }
-        }.ifBlank { "&nbsp;" }
+        val flow = WordInlineFlow()
+        childNodes(node).filter { tag(it) != "pPr" }.forEach { renderDocxInline(it, root, rels, flow) }
+        val text = flow.finish()
+        // Empty paragraphs in imported Word files frequently stand in for printed
+        // page padding. Normal paragraph margins already separate readable content.
+        if (text.isBlank()) return ""
+        val content = if (numbered) "<span class=\"bullet\">•</span>$text" else text
 
         val normalized = styleName.lowercase()
         val heading = when {
@@ -408,41 +418,93 @@ private object RichDocumentParser {
         return "<$heading$alignStyle>$content</$heading>"
     }
 
-    private fun renderDocxInline(node: Node, root: File, rels: Map<String, DocxRelationship>): String = when (tag(node)) {
-        "r" -> {
-            val props = childNodes(node).firstOrNull { tag(it) == "rPr" }
-            val bold = props?.let { firstDescendant(it, "b") } != null
-            val italic = props?.let { firstDescendant(it, "i") } != null
-            val underline = props?.let { firstDescendant(it, "u") } != null
-            var content = buildString {
-                childNodes(node).filter { tag(it) != "rPr" }.forEach { child ->
-                    when (tag(child)) {
-                        "t" -> append(escapeHtml(child.textContent.orEmpty()))
-                        "tab" -> append("&emsp;")
-                        "br", "cr" -> append("<br>")
-                        "drawing", "pict", "object" -> append(renderDocxImage(child, root, rels))
-                        else -> append(renderDocxInline(child, root, rels))
-                    }
+    /**
+     * Keep formatting and real line breaks, but defer whitespace until more
+     * visible content arrives. Leading/trailing breaks and long empty runs
+     * must not turn into entire blank screens on phones.
+     */
+    private class WordInlineFlow {
+        private val html = StringBuilder()
+        private var breaks = 0
+        private var gap = ""
+
+        fun appendVisible(value: String) {
+            if (value.isBlank()) return
+            if (html.isNotEmpty()) {
+                if (breaks > 0) repeat(breaks) { html.append("<br>") }
+                else html.append(gap)
+            }
+            breaks = 0
+            gap = ""
+            html.append(value)
+        }
+
+        fun text(raw: String, decorate: (String) -> String) {
+            if (raw.any { !it.isWhitespace() && it != '\u200B' && it != '\uFEFF' }) {
+                appendVisible(decorate(escapeHtml(raw)))
+            } else if (raw.any { it.isWhitespace() } && gap.isEmpty()) {
+                gap = " "
+            }
+        }
+
+        fun tab() { if (breaks == 0) gap = "&emsp;" }
+
+        fun lineBreak(pageOrColumn: Boolean) {
+            gap = ""
+            breaks = if (pageOrColumn) maxOf(breaks, 1) else (breaks + 1).coerceAtMost(2)
+        }
+
+        fun finish(): String = html.toString()
+    }
+
+    private fun renderDocxInline(
+        node: Node,
+        root: File,
+        rels: Map<String, DocxRelationship>,
+        flow: WordInlineFlow,
+        decorate: (String) -> String = { it }
+    ) {
+        when (tag(node)) {
+            "r" -> {
+                val props = childNodes(node).firstOrNull { tag(it) == "rPr" }
+                fun enabled(name: String): Boolean {
+                    val property = props?.let { firstDescendant(it, name) } ?: return false
+                    return attributeLocal(property, "val").lowercase() !in setOf("0", "false", "off", "none")
+                }
+                val bold = enabled("b")
+                val italic = enabled("i")
+                val underline = enabled("u")
+                val styled: (String) -> String = { value ->
+                    var content = value
+                    if (underline) content = "<u>$content</u>"
+                    if (italic) content = "<em>$content</em>"
+                    if (bold) content = "<strong>$content</strong>"
+                    decorate(content)
+                }
+                childNodes(node).filter { tag(it) != "rPr" }.forEach {
+                    renderDocxInline(it, root, rels, flow, styled)
                 }
             }
-            if (underline) content = "<u>$content</u>"
-            if (italic) content = "<em>$content</em>"
-            if (bold) content = "<strong>$content</strong>"
-            content
+            "hyperlink" -> {
+                val target = rels[attributeLocal(node, "id")]
+                val linked: (String) -> String = { inner ->
+                    if (target?.external == true && target.target.startsWith("http")) {
+                        decorate("<a href=\"${escapeAttribute(target.target)}\">$inner</a>")
+                    } else decorate(inner)
+                }
+                childNodes(node).forEach { renderDocxInline(it, root, rels, flow, linked) }
+            }
+            "t" -> flow.text(node.textContent.orEmpty(), decorate)
+            "tab" -> flow.tab()
+            "br", "cr" -> flow.lineBreak(attributeLocal(node, "type") in setOf("page", "column"))
+            "drawing", "pict", "object" -> {
+                val image = renderDocxImage(node, root, rels)
+                if (image.isNotBlank()) flow.appendVisible(decorate(image))
+            }
+            // Word's saved printer layout is irrelevant in a scrolling reader.
+            "lastRenderedPageBreak", "del", "rPr", "pPr" -> Unit
+            else -> childNodes(node).forEach { renderDocxInline(it, root, rels, flow, decorate) }
         }
-        "hyperlink" -> {
-            val relId = attributeLocal(node, "id")
-            val target = rels[relId]
-            val inner = childNodes(node).joinToString("") { renderDocxInline(it, root, rels) }
-            if (target?.external == true && target.target.startsWith("http")) {
-                "<a href=\"${escapeAttribute(target.target)}\">$inner</a>"
-            } else inner
-        }
-        "t" -> escapeHtml(node.textContent.orEmpty())
-        "tab" -> "&emsp;"
-        "br", "cr" -> "<br>"
-        "drawing", "pict", "object" -> renderDocxImage(node, root, rels)
-        else -> childNodes(node).joinToString("") { renderDocxInline(it, root, rels) }
     }
 
     private fun renderDocxImage(node: Node, root: File, rels: Map<String, DocxRelationship>): String {
@@ -466,10 +528,7 @@ private object RichDocumentParser {
                 append("<tr>")
                 childNodes(row).filter { tag(it) == "tc" }.forEach { cell ->
                     append("<td>")
-                    childNodes(cell).filter { tag(it) == "p" || tag(it) == "tbl" }.forEach { content ->
-                        if (tag(content) == "p") append(renderDocxParagraph(content, root, rels))
-                        else append(renderDocxTable(content, root, rels))
-                    }
+                    append(renderDocxBlocks(cell, root, rels))
                     append("</td>")
                 }
                 append("</tr>")
