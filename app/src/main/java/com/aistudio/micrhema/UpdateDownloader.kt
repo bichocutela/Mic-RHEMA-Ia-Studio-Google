@@ -49,6 +49,7 @@ class UpdateDownloader(private val context: Context) {
 
         scope.launch {
             try {
+                runCatching { TemporaryStorageBudget.cleanupInstalledApks(context) }
                 temporary.delete()
                 target.delete()
                 trySend(DownloadState.Downloading(0))

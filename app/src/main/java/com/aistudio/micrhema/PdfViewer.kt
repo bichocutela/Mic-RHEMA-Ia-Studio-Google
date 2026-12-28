@@ -72,7 +72,10 @@ fun PdfViewer(
             }
 
             val file = withContext(Dispatchers.IO) {
-                val cachedFile = File(context.cacheDir, "book_v2_${bookUrl.hashCode()}.pdf")
+                val cacheRoot = TemporaryStorageBudget.readerDirectory(context, bookUrl)
+                val cachedFile = File(cacheRoot, "book_v2_${bookUrl.hashCode()}.pdf")
+                TemporaryStorageBudget.relocateKnownRemote(context, cachedFile)
+                TemporaryStorageBudget.touch(cachedFile)
                 if (cachedFile.exists() && runCatching { DocumentFiles.detect(cachedFile) }.isFailure) {
                     cachedFile.delete()
                 }
@@ -84,6 +87,10 @@ fun PdfViewer(
                             ?: throw IllegalArgumentException("Não foi possível ler o documento selecionado.")
                         input.use { DocumentFiles.copy(it, cachedFile) }
                     }
+                }
+                if (cacheRoot != context.cacheDir) {
+                    TemporaryStorageBudget.touch(cachedFile)
+                    TemporaryStorageBudget.trimReaders(cacheRoot, keep = cachedFile)
                 }
                 cachedFile
             }

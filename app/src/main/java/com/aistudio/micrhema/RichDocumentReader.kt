@@ -241,7 +241,10 @@ internal object RichDocumentParser {
         if (sourceUrl.isBlank()) throw IllegalArgumentException("O documento não possui um endereço válido.")
         val cacheId = "v2_${kind.name.lowercase()}_${sourceUrl.hashCode().toUInt().toString(16)}"
         val extension = if (kind == RichDocumentKind.DOCX) "docx" else "epub"
-        val packageFile = File(context.cacheDir, "reader_$cacheId.$extension")
+        val cacheRoot = TemporaryStorageBudget.readerDirectory(context, sourceUrl)
+        val packageFile = File(cacheRoot, "reader_$cacheId.$extension")
+        TemporaryStorageBudget.relocateKnownRemote(context, packageFile)
+        TemporaryStorageBudget.touch(packageFile)
         if (!packageFile.exists() || packageFile.length() <= 0L) {
             copySourceToFile(context, sourceUrl, packageFile)
         }
@@ -256,7 +259,9 @@ internal object RichDocumentParser {
             packageFile.delete()
             throw error
         }
-        val unpacked = File(context.cacheDir, "reader_unpack_$cacheId")
+        val unpacked = File(cacheRoot, "reader_unpack_$cacheId")
+        TemporaryStorageBudget.relocateKnownRemote(context, unpacked)
+        TemporaryStorageBudget.touch(unpacked)
         val completed = File(unpacked, ".complete")
         val body = try {
             if (kind == RichDocumentKind.DOCX && format == DocumentFormat.DOC) {
@@ -292,9 +297,13 @@ internal object RichDocumentParser {
             foregroundCss = foregroundCss,
             primaryCss = primaryCss
         )
+        if (cacheRoot != context.cacheDir) {
+            TemporaryStorageBudget.touch(packageFile, unpacked)
+            TemporaryStorageBudget.trimReaders(cacheRoot, keep = packageFile)
+        }
         return PreparedRichDocument(
             html = html,
-            baseUrl = (if (format == DocumentFormat.DOC) context.cacheDir else unpacked).toURI().toString(),
+            baseUrl = (if (format == DocumentFormat.DOC) cacheRoot else unpacked).toURI().toString(),
             cacheKey = "$cacheId:${packageFile.length()}:$backgroundCss:$foregroundCss"
         )
     }
