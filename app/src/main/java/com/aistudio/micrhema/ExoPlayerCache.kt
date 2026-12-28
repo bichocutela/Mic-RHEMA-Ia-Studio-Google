@@ -11,11 +11,12 @@ import java.io.File
 object ExoPlayerCache {
     private var cache: SimpleCache? = null
 
+    @Synchronized
     fun getCache(context: Context): SimpleCache {
         if (cache == null) {
             val cacheDir = File(context.cacheDir, "media_cache")
-            val evictor = LeastRecentlyUsedCacheEvictor(100 * 1024 * 1024) // 100MB
-            val databaseProvider = StandaloneDatabaseProvider(context)
+            val evictor = LeastRecentlyUsedCacheEvictor(48L * 1024 * 1024) // bounded streaming cache, not explicit downloads
+            val databaseProvider = StandaloneDatabaseProvider(context.applicationContext)
             cache = SimpleCache(cacheDir, evictor, databaseProvider)
         }
         return cache!!

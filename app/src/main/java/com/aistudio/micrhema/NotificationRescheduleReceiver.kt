@@ -11,6 +11,7 @@ class NotificationRescheduleReceiver : BroadcastReceiver() {
         Thread {
             try {
                 val appContext = context.applicationContext
+                if (intent?.action == Intent.ACTION_MY_PACKAGE_REPLACED) runCatching { TemporaryStorageBudget.cleanupInstalledApks(appContext) }
                 when (intent?.action) {
                     Intent.ACTION_TIME_CHANGED,
                     Intent.ACTION_TIMEZONE_CHANGED -> BackgroundNotificationCoordinator.reanchorAfterClockChange(appContext)
